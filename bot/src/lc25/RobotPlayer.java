@@ -1,0 +1,32 @@
+package lc25;
+
+import battlecode.common.*;
+
+/** Little Claw 2025 rehearsal bot, first version ("dumb but complete").
+ *  Layers: Mem (world model) -> Nav + Comms -> per-unit task choice with a lock -> actions. */
+public class RobotPlayer {
+    public static void run(RobotController rc) throws GameActionException {
+        G.init(rc);
+        while (true) {
+            try {
+                G.startTurn();
+                switch (rc.getType()) {
+                    case SOLDIER: Soldier.turn(); break;
+                    case SPLASHER: Splasher.turn(); break;
+                    case MOPPER: Mopper.turn(); break;
+                    default: Tower.turn(); break;
+                }
+            } catch (GameActionException e) {
+                G.exceptions++;
+                G.lastErr = "GA:" + e.getType();
+                if (G.DEV) e.printStackTrace();
+            } catch (Exception e) {
+                G.exceptions++;
+                G.lastErr = "EX:" + e.getMessage();
+                if (G.DEV) e.printStackTrace();
+            }
+            G.endTurn();
+            Clock.yield();
+        }
+    }
+}
