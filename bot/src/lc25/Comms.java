@@ -37,7 +37,9 @@ public class Comms {
             // tiles they had seen themselves, and stayed at 2-3 possible symmetries all game)
             int i = y * G.W + x;
             if ((Mem.tile[i] & 7) == Mem.UNK && ((v >>> 5) & 2047) > 1) {
-                Mem.tile[i] = (Mem.tile[i] & ~7) | Mem.RUIN;
+                int old = Mem.tile[i];
+                Mem.tile[i] = (old & ~7) | Mem.RUIN;
+                Mem.bbSet(x, y, old, Mem.tile[i]);
                 Mem.newTile(Mem.ruin[s], Mem.RUIN);
             }
             int rnd = (v >>> 5) & 2047;

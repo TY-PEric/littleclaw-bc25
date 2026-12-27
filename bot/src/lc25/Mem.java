@@ -35,14 +35,44 @@ public class Mem {
     static RobotInfo nearestEnemyUnit, nearestEnemyTower;
     static MapLocation nearestEnemyPaint, nearestEmpty, nearestFreeRuin;
 
+    // v1.13 economy module: the tile memory again as bit rows (bit x of row y), kept in step with tile[], so the
+    // resource pattern search reads 13 rows instead of 169 tiles: not usable for a pattern (unknown, wall, ruin, enemy
+    // paint), our secondary / primary paint, our secondary / primary marks
+    static long[] bbBad, bbE, bbS, bbP;   // bbE: enemy paint (v1.13b front window)
+
+    /** v1.13c: only the boards whose bit changes (rewriting all six cost about 80 bytecodes a tile: a new soldier's first
+     *  scan of ~69 unknown tiles put 69% of first turns over the limit, lc25ad 9%) */
+    static void bbSet(int x, int y, int old, int v) {
+        int oc = old & 7, c = v & 7;
+        if (oc == c) return;
+        long bit = 1L << x;
+        // bbBad starts all ones (unknown is bad), so unknown, wall and ruin clear and set it like enemy paint
+        if (oc == ALLY_S) bbS[y] &= ~bit;
+        else if (oc == ALLY_P) bbP[y] &= ~bit;
+        else if (oc == ENEMY) { bbE[y] &= ~bit; bbBad[y] &= ~bit; }
+        else if (oc != EMPTY) bbBad[y] &= ~bit;
+        if (c == ALLY_S) bbS[y] |= bit;
+        else if (c == ALLY_P) bbP[y] |= bit;
+        else if (c == ENEMY) { bbE[y] |= bit; bbBad[y] |= bit; }
+        else if (c != EMPTY) bbBad[y] |= bit;
+    }
+
     static void init() throws GameActionException {
         tile = new int[G.W * G.H];
+        int hh = G.H;
+        long all = G.W >= 64 ? -1L : (1L << G.W) - 1;
+        bbBad = new long[hh]; bbE = new long[hh]; bbS = new long[hh]; bbP = new long[hh];
+        for (int y = hh; --y >= 0; ) bbBad[y] = all;
         // the engine uses these fixed constants for every map (GameWorld.patternArray)
         PAT_PAINT = GameConstants.PAINT_TOWER_PATTERN;
         PAT_MONEY = GameConstants.MONEY_TOWER_PATTERN;
         PAT_DEF = GameConstants.DEFENSE_TOWER_PATTERN;
         PAT_SRP = GameConstants.RESOURCE_PATTERN;
     }
+    /** v1.13 economy: the resource pattern tiles the plane with period 4; a centre on x%4==2, y%4==2 needs tile (x, y)
+     *  to be secondary exactly when bit ((x+2)&3)*4 + ((y+2)&3) of LAT is 1. GameConstants.RESOURCE_PATTERN (28873275)
+     *  folded onto one 4x4 cell, written out so that a new unit's first turn does not build it (v1.13c) */
+    static final int LAT = 20033;
 
     static int code(int x, int y) {
         return tile[y * G.W + x] & 7;
@@ -54,7 +84,9 @@ public class Mem {
 
     static void setCode(MapLocation l, int c) {
         int i = l.y * G.W + l.x;
-        tile[i] = (tile[i] & ~7) | c;
+        int old = tile[i];
+        tile[i] = (old & ~7) | c;
+        bbSet(l.x, l.y, old, tile[i]);
     }
 
     /** read every tile within r2 of me (whole vision when r2 < 0); note ruins, symmetry, nearest enemy paint and
@@ -92,7 +124,20 @@ public class Mem {
             }
             PaintType mk = mi.getMark();
             int mb = mk == PaintType.EMPTY ? 0 : (mk == PaintType.ALLY_SECONDARY ? 16 : 8);
-            t[i] = (old & ~31) | c | mb;
+            int nv = (old & ~31) | c | mb;
+            if (nv != old) {
+                t[i] = nv;
+                if (oc == UNK) {
+                    // v1.13c: unknown before: its bbBad bit is set (init), the others clear; inline (the call cost ~55 a
+                    // tile, and a new unit sees 60-70 unknown tiles, most of them our paint)
+                    long bit = 1L << l.x;
+                    int y = l.y;
+                    if (c == EMPTY) bbBad[y] &= ~bit;
+                    else if (c == ALLY_P) { bbP[y] |= bit; bbBad[y] &= ~bit; }
+                    else if (c == ALLY_S) { bbS[y] |= bit; bbBad[y] &= ~bit; }
+                    else if (c == ENEMY) bbE[y] |= bit;
+                } else if (oc != c) bbSet(l.x, l.y, old, nv);
+            }
             if (oc == UNK) {
                 if (c != RUIN && (old >> 5) != 0) blockedUntil[(old >> 5) - 1] = Integer.MAX_VALUE;   // v1.12: a mirror that is no ruin
                 if (!first) newTile(l, c);

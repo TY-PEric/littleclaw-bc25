@@ -53,11 +53,11 @@ public class Plan {
     static final int DIRTY_WAIT = 3, DIRTY_BLOCK = 20;    // v1.3: was 8 rounds of waiting; v1.12 towers: block was 60
     static final int REACH_STALL = 15;                    // v1.3: no step closer to the ruin in 15 rounds = out of reach
     static final int SRP_MAX = 90, SRP_STALL = 30, SRP_SKIP = 150;
-    static final int SRP_MIN_PAINT = 70;   // v1.1: was 100; a pattern pays its paint back in about 15 rounds
+    static final int SRP_MIN_PAINT = 40;   // v1.1: was 100; v1.13: was 70 (a ready-made site needs no paint)
     // v1.4 (lc25h): a finished pattern only pays after 50 rounds intact and the engine switches it off when any of its
     // 25 tiles changes, so finished sites are looked at again after SRP_RECHECK rounds (was 400) and repaired if broken
     static final int SRP_RECHECK = 50;
-    static final int SRP_FRONT = 4;        // no new pattern if enemy paint is seen this far from the center (probe tiles)
+    static final int SRP_FRONT = 5;        // no new pattern if enemy paint is known this close to the center (v1.13b: was 4, probe tiles)
     static final int CLEAN_MAX = 80, CLEAN_SKIP = 60;
     static final int EXPLORE_MAX = 60;
     // v1.9 supply, step 3b: the ring waits until the opening is over and chips are idle (lc25r started it at round 5

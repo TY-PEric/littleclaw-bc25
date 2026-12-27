@@ -186,7 +186,7 @@ public class Jobs {
         }
         boolean lean = Plan.lean();
         if (r > 30 && !lean && r != G.spawnRound && paint >= Plan.SRP_MIN_PAINT && (r + G.id) % 2 == 0
-                && Plan.value(Plan.SRP, G.type) > 0 && Clock.getBytecodesLeft() > 9000) {
+                && Plan.value(Plan.SRP, G.type) > 0 && Clock.getBytecodesLeft() > 8000) {   // v1.13: search is ~2900 now (9000 blocked 31% of tries)
             consider(Plan.SRP, Soldier.srpSite(), 0, "srp site");
         }
         MapLocation et = Mem.nearestEnemyTower != null ? Mem.nearestEnemyTower.location : Mem.knownEnemy;

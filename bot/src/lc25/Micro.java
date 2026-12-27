@@ -352,8 +352,34 @@ public class Micro {
                     sec = mk == 2;
                 } else if (code == Mem.EMPTY && !lean) {
                     s = 100 + d;
+                    sec = ((Mem.LAT >> (((x + 2) & 3) * 4 + ((y + 2) & 3))) & 1) != 0;   // v1.13: 4-grid pattern colours
                 } else continue;
                 if (s < bs) { bs = s; best = new MapLocation(x, y); bestSec = sec; }
+            }
+        }
+        if (best != null && bs >= 100) {
+            // v1.13b: an empty tile in the 5x5 of a ruin we may build on takes the money tower's colour (most towers are
+            // money towers; with the grid colour there, towers 7-8 took 36-39 paint actions instead of 24-26), and one in
+            // the 5x5 of our own tower that tower's colour
+            int bx = best.x, by = best.y;
+            search:
+            for (int dx = -2; dx <= 2; dx++) {
+                int x = bx + dx;
+                if (x < 0 || x >= w) continue;
+                for (int dy = -2; dy <= 2; dy++) {
+                    int y = by + dy;
+                    if (y < 0 || y >= G.H) continue;
+                    int v = t[y * w + x];
+                    if ((v & 7) != Mem.RUIN) continue;
+                    int s = (v >> 5) - 1;
+                    if (s < 0) continue;
+                    int o = Mem.owner[s], pat;
+                    if (o == 0) pat = Mem.PAT_MONEY;
+                    else if (o == 1) { int tt = Mem.ttype[s]; pat = tt == 0 ? Mem.PAT_PAINT : (tt == 1 ? Mem.PAT_MONEY : Mem.PAT_DEF); }
+                    else break search;
+                    bestSec = ((pat >> ((2 - dx) * 5 + (2 - dy))) & 1) != 0;   // the tile is at (-dx, -dy) from the ruin
+                    break search;
+                }
             }
         }
         if (best != null && G.rc.canAttack(best)) {

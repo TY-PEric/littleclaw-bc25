@@ -55,10 +55,14 @@ public class Soldier {
                 if (dx == 0 && dy == 0) continue;
                 MapLocation l = new MapLocation(c.x + dx, c.y + dy);
                 if (!G.rc.canSenseLocation(l)) continue;
-                PaintType p = G.rc.senseMapInfo(l).getPaint();
+                MapInfo mi = G.rc.senseMapInfo(l);
+                PaintType p = mi.getPaint();
                 if (p.isEnemy()) continue;
                 boolean sec = ((pat >> ((dx + 2) * 5 + (dy + 2))) & 1) != 0;
-                if (p == (sec ? PaintType.ALLY_SECONDARY : PaintType.ALLY_PRIMARY)) continue;
+                PaintType want = sec ? PaintType.ALLY_SECONDARY : PaintType.ALLY_PRIMARY;
+                if (p == want) continue;
+                PaintType mk = mi.getMark();   // v1.13: marked for one of our resource patterns: leave it
+                if (mk != PaintType.EMPTY && mk != want) continue;
                 int d = G.here.distanceSquaredTo(l);
                 if (d < bd && G.rc.canAttack(l)) { bd = d; best = l; bsec = sec; }
             }
@@ -103,7 +107,10 @@ public class Soldier {
                 PaintType p = mi.getPaint();
                 if (p.isEnemy()) { ringEnemy = true; continue; }
                 boolean sec = ((pat >> ((dx + 2) * 5 + (dy + 2))) & 1) != 0;
-                if (p == (sec ? PaintType.ALLY_SECONDARY : PaintType.ALLY_PRIMARY)) continue;
+                PaintType want = sec ? PaintType.ALLY_SECONDARY : PaintType.ALLY_PRIMARY;
+                if (p == want) continue;
+                PaintType mk = mi.getMark();   // v1.13: marked for one of our resource patterns: leave it
+                if (mk != PaintType.EMPTY && mk != want) continue;
                 int d = G.here.distanceSquaredTo(l);
                 if (d < bd) { bd = d; best = l; ringSec = sec; }
             }
@@ -309,61 +316,92 @@ public class Soldier {
         if (k >= 0 && k < srpSkip.length) srpSkip[k] = G.round + rounds;
     }
 
-    static MapLocation[] nearRuins = new MapLocation[16];
+    // v1.13 economy module (second version, lc25ag): every empty tile a soldier paints gets the colour of the 4-grid
+    // pattern (Mem.LAT), so our ground is ready-made patterns and a site costs a walk and 200 chips, no marks
+    // (25 paint each) and no repainting. lc25ae/af placed centres freely and repainted our own tiles: patterns 23 -> 43-53
+    // in 12 long champion games, but soldiers painted 9 points fewer empty tiles at r60-150 and coverage at r150 fell
+    // 31.0 -> 25.9. Sites stay on the grid, 5+ from every ruin (rings whole), best = steps + tiles still wrong.
+    static int[] nearRuins = new int[16];      // ruin slots near me that keep their zone
     static int nNearRuins;
+    static int[] SRP_ROW;                       // [dy+2]: bit dx+2 set = secondary colour
+    static final int[] POP5 = {0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4, 1, 2, 2, 3, 2, 3, 3, 4, 2, 3, 3, 4, 3, 4, 4, 5};
 
-    /** a resource-pattern center on the 4-grid (x%4==2, y%4==2) near me that is all paintable, has no enemy paint,
-     *  is not next to a ruin, and still has tiles to paint */
     static MapLocation srpSite() throws GameActionException {
         MapLocation h = G.here;
-        MapLocation best = null;
+        int w = G.W, hh = G.H;
+        if (SRP_ROW == null) {
+            SRP_ROW = new int[5];
+            for (int dy = -2; dy <= 2; dy++) {
+                int m = 0;
+                for (int dx = -2; dx <= 2; dx++) if (((Mem.PAT_SRP >> ((dx + 2) * 5 + (dy + 2))) & 1) != 0) m |= 1 << (dx + 2);
+                SRP_ROW[dy + 2] = m;
+            }
+        }
+        long[] bBad = Mem.bbBad, bS = Mem.bbS, bP = Mem.bbP;
+        int[] row = SRP_ROW;
         nNearRuins = 0;
-        for (int s = Mem.nRuin; --s >= 0 && nNearRuins < 16; ) if (G.cheb(Mem.ruin[s], h) <= 10) nearRuins[nNearRuins++] = Mem.ruin[s];
-        int bd = 1 << 30;
-        int x0 = h.x - 6, x1 = h.x + 6, y0 = h.y - 6, y1 = h.y + 6;
-        for (int cx = x0 + ((2 - x0) % 4 + 4) % 4; cx <= x1; cx += 4) {
-            if (cx < 2 || cx > G.W - 3) continue;
-            for (int cy = y0 + ((2 - y0) % 4 + 4) % 4; cy <= y1; cy += 4) {
-                if (cy < 2 || cy > G.H - 3) continue;
+        for (int s = Mem.nRuin; --s >= 0 && nNearRuins < 16; ) if (srpZone(s) && G.cheb(Mem.ruin[s], h) <= 10) nearRuins[nNearRuins++] = s;
+        MapLocation best = null;
+        int bestScore = 1 << 30;
+        int x0 = h.x - 6, y0 = h.y - 6;
+        int cxs = x0 + ((2 - x0) % 4 + 4) % 4, cys = y0 + ((2 - y0) % 4 + 4) % 4;
+        for (int cy = cys; cy <= h.y + 6; cy += 4) {
+            if (cy < 2 || cy > hh - 3) continue;
+            int dyA = cy > h.y ? cy - h.y : h.y - cy;
+            for (int cx = cxs; cx <= h.x + 6; cx += 4) {
+                if (cx < 2 || cx > w - 3) continue;
+                int dist = cx > h.x ? cx - h.x : h.x - cx;
+                if (dyA > dist) dist = dyA;
+                if (dist >= bestScore) continue;
+                int sh = cx - 2, good = 0;
+                boolean bad = false;
+                for (int d = 5; --d >= 0; ) {
+                    int y = cy - 2 + d;
+                    if ((((int) (bBad[y] >>> sh)) & 31) != 0) { bad = true; break; }
+                    int pat = row[d];
+                    good += POP5[((((int) (bS[y] >>> sh)) & pat) | (((int) (bP[y] >>> sh)) & ~pat)) & 31];
+                }
+                if (bad) continue;
+                int score = dist + 25 - good;
+                if (score >= bestScore) continue;
                 MapLocation c = new MapLocation(cx, cy);
-                int d = h.distanceSquaredTo(c);
-                if (d >= bd) continue;
-                int k = srpKey(c);
-                if (k < srpSkip.length && srpSkip[k] > G.round) continue;
-                if (!srpOk(c)) continue;
-                bd = d;
+                boolean near = false;
+                for (int s = nNearRuins; --s >= 0; ) if (G.cheb(Mem.ruin[nearRuins[s]], c) <= 4) { near = true; break; }
+                if (near) continue;
+                int key = srpKey(c);
+                if (key < srpSkip.length && srpSkip[key] > G.round) continue;
+                if (!frontOk(c)) continue;
+                if (good == 25 && G.rc.canSenseLocation(c) && G.rc.senseMapInfo(c).isResourcePatternCenter()) { skipSrp(c, Plan.SRP_RECHECK); continue; }
+                bestScore = score;
                 best = c;
             }
         }
         return best;
     }
 
+    /** v1.13 economy: free ruins (we may build there) and enemy towers keep a 5-tile zone free of pattern centres;
+     *  the rings of our own towers may go to patterns (4-grid sites on our half: 3.4 per map with every ring kept,
+     *  6.9 without our towers' rings), at the price of rebuilds at those towers */
+    static boolean srpZone(int s) {
+        return Mem.owner[s] != 1;
+    }
+
     static final int[] FRONT_DX = {1, -1, 0, 0, 1, 1, -1, -1}, FRONT_DY = {0, 0, 1, -1, 1, -1, 1, -1};
 
-    static boolean srpOk(MapLocation c) throws GameActionException {
-        for (int s = nNearRuins; --s >= 0; ) if (G.cheb(nearRuins[s], c) <= 4) return false;
-        int w = G.W;
-        int[] t = Mem.tile;
-        // v1.4: frontline probe, 8 tiles SRP_FRONT away from the center: enemy paint there means the pattern would be
-        // splashed or mopped before its 50 rounds are up
-        for (int k = 8; --k >= 0; ) {
-            int x = c.x + FRONT_DX[k] * Plan.SRP_FRONT, y = c.y + FRONT_DY[k] * Plan.SRP_FRONT;
-            if (x < 0 || y < 0 || x >= w || y >= G.H) continue;
-            if ((t[y * w + x] & 7) == Mem.ENEMY) return false;
-        }
-        int todo = 0;
-        for (int dx = -2; dx <= 2; dx++) {
-            for (int dy = -2; dy <= 2; dy++) {
-                int v = t[(c.y + dy) * w + (c.x + dx)];
-                int code = v & 7;
-                if (code == Mem.UNK || code == Mem.WALL || code == Mem.RUIN || code == Mem.ENEMY) return false;
-                boolean sec = ((Mem.PAT_SRP >> ((dx + 2) * 5 + (dy + 2))) & 1) != 0;
-                if (code != (sec ? Mem.ALLY_S : Mem.ALLY_P)) todo++;
-            }
-        }
-        if (todo == 0) {
-            if (G.rc.canSenseLocation(c) && G.rc.senseMapInfo(c).isResourcePatternCenter()) { skipSrp(c, Plan.SRP_RECHECK); return false; }
-        }
+    /** v1.4: frontline probe, 8 tiles SRP_FRONT away from the center: enemy paint there means the pattern would be
+     *  splashed or mopped before its 50 rounds are up */
+    static boolean frontOk(MapLocation c) {
+        // v1.13b: the whole window, not 8 probes: of the patterns the champion splashed before they paid (lc25af, 24
+        // games) 17 of 25 had enemy paint within 5 of the center at completion, of those that lived 50 rounds 4 of 21
+        int r = Plan.SRP_FRONT;
+        int x0 = c.x - r, x1 = c.x + r, y0 = c.y - r, y1 = c.y + r;
+        if (x0 < 0) x0 = 0;
+        if (x1 >= G.W) x1 = G.W - 1;
+        if (y0 < 0) y0 = 0;
+        if (y1 >= G.H) y1 = G.H - 1;
+        long mask = ((1L << (x1 - x0 + 1)) - 1) << x0;
+        long[] e = Mem.bbE;
+        for (int y = y0; y <= y1; y++) if ((e[y] & mask) != 0) return false;
         return true;
     }
 
@@ -375,33 +413,72 @@ public class Soldier {
         }
         if ((G.round + G.id) % 4 == 0) {
             for (int s = Mem.nRuin; --s >= 0; ) {
-                if (G.cheb(Mem.ruin[s], c) <= 4) { skipSrp(c, 400); Jobs.set(Plan.EXPLORE, null, "srp overlaps a ruin"); return; }
+                int d = G.cheb(Mem.ruin[s], c);
+                if (d <= 2 || (d <= 4 && srpZone(s))) { skipSrp(c, 400); Jobs.set(Plan.EXPLORE, null, "srp overlaps a ruin"); return; }
             }
         }
-        patternState(c, false);
-        if (pEnemy > 0) { skipSrp(c, 100); Jobs.set(Plan.EXPLORE, null, "srp has enemy paint"); return; }
-        if (pMarked < 25) {
-            if (G.here.distanceSquaredTo(c) > 8) Nav.goTo(c);
+        // v1.13: no marks; the 4-grid colouring says what each tile wants
+        int w = G.W;
+        int[] t = Mem.tile;
+        MapLocation next = null;
+        boolean nextSec = false;
+        int bd = 1 << 30, wrong = 0, enemy = 0, unk = 0, marked = 0;
+        boolean clash = false;
+        for (int dx = -2; dx <= 2; dx++) {
+            int x = c.x + dx;
+            for (int dy = -2; dy <= 2; dy++) {
+                int y = c.y + dy;
+                int v = t[y * w + x], code = v & 7, mk = (v >> 3) & 3;
+                if (mk != 0) {
+                    if ((mk == 2) != (((Mem.PAT_SRP >> ((dx + 2) * 5 + (dy + 2))) & 1) != 0)) clash = true;
+                    else marked++;
+                }
+                if (code == Mem.UNK) { unk++; continue; }
+                if (code == Mem.ENEMY) { enemy++; continue; }
+                if (code == Mem.WALL || code == Mem.RUIN) { skipSrp(c, 400); Jobs.set(Plan.EXPLORE, null, "srp blocked"); return; }
+                boolean sec = ((Mem.PAT_SRP >> ((dx + 2) * 5 + (dy + 2))) & 1) != 0;
+                if (code == (sec ? Mem.ALLY_S : Mem.ALLY_P)) continue;
+                wrong++;
+                MapLocation l = new MapLocation(x, y);
+                int d = G.here.distanceSquaredTo(l);
+                if (d < bd) { bd = d; next = l; nextSec = sec; }
+            }
+        }
+        if (enemy > 0) { skipSrp(c, 100); Jobs.set(Plan.EXPLORE, null, "srp has enemy paint"); return; }
+        if (!clash && marked < 25) {
+            // v1.13b: over one of our towers' 5x5 the unmarked ring tiles get painted back by ring repair and the home
+            // ring job: mark it too
+            for (int s = Mem.nRuin; --s >= 0; ) if (Mem.owner[s] == 1 && G.cheb(Mem.ruin[s], c) <= 4) { clash = true; break; }
+        }
+        // over a tower ring the old tower marks would have every passing soldier paint the ring back (the rulebook's
+        // ping-pong): mark the pattern over them first (25 paint), ring repair leaves pattern-marked tiles alone
+        if (clash) {
+            if (G.here.distanceSquaredTo(c) > 2) Nav.goTo(c);
             if (G.rc.canMarkResourcePattern(c)) {
                 G.rc.markResourcePattern(c);
                 Jobs.progress();
-                G.why("srp", c, "marked");
+                G.why("srp", c, "marked over a ring");
             } else G.why("srp", c, "going to mark");
-            Micro.paintAny();
             return;
         }
-        if (pMismatch > 0) {
-            paintNext();
-            G.why("srp", c, "paint " + pMismatch + " left");
+        if (wrong > 0) {
+            if (bd > 9) Nav.goTo(next);
+            if (G.rc.isActionReady() && G.rc.getPaint() >= 5 && G.rc.canAttack(next)) {
+                G.rc.attack(next, nextSec);
+                Mem.setCode(next, nextSec ? Mem.ALLY_S : Mem.ALLY_P);
+                Jobs.progress();
+            }
+            G.why("srp", c, "paint " + wrong + " left");
             return;
         }
-        if (G.here.distanceSquaredTo(c) > 8) Nav.goTo(c);
+        if (unk > 0 || G.here.distanceSquaredTo(c) > 8) Nav.goTo(c);
         if (G.rc.canCompleteResourcePattern(c)) {
             G.rc.completeResourcePattern(c);
             skipSrp(c, Plan.SRP_RECHECK);
             Jobs.set(Plan.EXPLORE, null, "srp done " + c.x + "," + c.y);
             return;
         }
+        if (G.rc.getMoney() >= 200 && G.here.distanceSquaredTo(c) > 2) Nav.goTo(c);
         G.why("srp", c, G.rc.getMoney() < 200 ? "wait chips" : "not accepted" + (G.DEV ? srpWhyNot(c) : ""));
         if (G.rc.getMoney() < 200) Jobs.progress();
     }
