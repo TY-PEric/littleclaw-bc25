@@ -21,7 +21,7 @@ public class Soldier {
             case Plan.REFILL:
                 if (!Unit.refill(t)) Jobs.set(Plan.EXPLORE, null, "tower gone");
                 if (Jobs.rbWait > 0 && fixRing(t)) { G.trig[1]++; Jobs.rbWait = 1; }   // v1.9 supply, step 2: keep waiting while fixing
-                Micro.paintAny();
+                if (Clock.getBytecodesLeft() > 2500) Micro.paintAny();   // lc25bf: an unguarded paint scan (~1.2k) after a walk ran turns over
                 break;
             case Plan.TOWER: buildTower(t); break;
             case Plan.RING: ring(t); break;
@@ -208,7 +208,9 @@ public class Soldier {
         int d = G.here.distanceSquaredTo(ru);
         if (!ru.equals(reachT)) { reachT = ru; reachBest = d; reachR = G.round; return false; }
         if (d < reachBest) { reachBest = d; reachR = G.round; return false; }
-        if (G.round - reachR <= Plan.REACH_STALL) return false;
+        // lc25be: the pathing went round with both hands (an event): give up now, without waiting for the timer
+        boolean noWay = Nav.unreachable && Nav.dest != null && G.cheb(Nav.dest, ru) <= 2;
+        if (!noWay && G.round - reachR <= Plan.REACH_STALL + G.cheb(G.here, ru) / 2) return false;   // lc25bd: by distance
         if (s >= 0) Mem.blockedUntil[s] = G.round + Plan.TOWER_BLOCK;
         G.trig[1]++;
         Jobs.set(Plan.EXPLORE, null, "ruin out of reach");
@@ -226,7 +228,7 @@ public class Soldier {
                 if (outOfReach(ru, s)) return;
                 Nav.goTo(ru);
             }
-            // lc25: marking needs r^2 2 (BUILD_TOWER_RADIUS_SQUARED), so pick the type only there. towerType's danger
+            // lc25az: marking needs r^2 2 (BUILD_TOWER_RADIUS_SQUARED), so pick the type only there. towerType's danger
             // check reads the 69 tiles around the ruin: walking to mark cost about 2000 more than lc25ad and 14.3% of
             // those turns ran over the limit against Kragle (lc25ad 3.1%). Same decisions, fewer bytecodes.
             UnitType tt = G.here.distanceSquaredTo(ru) <= 2
@@ -237,7 +239,7 @@ public class Soldier {
                 G.why("tower", ru, (badMarks ? "re-marked " : "marked ") + G.tname(tt) + Mem.typeCode(tt));
                 if (badMarks) G.trig[0]++;
             } else G.why("tower", ru, badMarks ? "going to re-mark" : "going to mark");
-            Micro.paintAny();
+            if (Clock.getBytecodesLeft() > 2500) Micro.paintAny();   // lc25bf: an unguarded paint scan (~1.2k) after a walk ran turns over
             return;
         }
         if (pMismatch > 0) {
@@ -255,7 +257,7 @@ public class Soldier {
             }
             G.why("tower", ru, "enemy paint " + pEnemy + " blocks");
             if (G.here.distanceSquaredTo(ru) > 8) Nav.goTo(ru);
-            Micro.paintAny();
+            if (Clock.getBytecodesLeft() > 2500) Micro.paintAny();   // lc25bf: an unguarded paint scan (~1.2k) after a walk ran turns over
             return;
         }
         if (G.here.distanceSquaredTo(ru) > 2) Nav.goTo(ru);
@@ -271,7 +273,7 @@ public class Soldier {
         }
         if (G.rc.getMoney() < 1000) { Jobs.progress(); G.why("tower", ru, "wait chips " + G.rc.getMoney()); }
         else G.why("tower", ru, "pattern not accepted" + (G.DEV ? whyNot(ru) : ""));
-        Micro.paintAny();
+        if (Clock.getBytecodesLeft() > 2500) Micro.paintAny();   // lc25bf: an unguarded paint scan (~1.2k) after a walk ran turns over
     }
 
     /** DEV: why completeTowerPattern refuses (fresh sensing, not memory) */

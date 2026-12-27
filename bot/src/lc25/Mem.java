@@ -39,6 +39,8 @@ public class Mem {
     // resource pattern search reads 13 rows instead of 169 tiles: not usable for a pattern (unknown, wall, ruin, enemy
     // paint), our secondary / primary paint, our secondary / primary marks
     static long[] bbBad, bbE, bbS, bbP;   // bbE: enemy paint (v1.13b front window)
+    static int wallVer;                   // lc25be: count of walls and ruins learnt (the pathing re-checks its path on a change)
+    static long[] bbWall;                 // lc25be: walls and ruins (never change back), for the pathing's local BFS
 
     /** v1.13c: only the boards whose bit changes (rewriting all six cost about 80 bytecodes a tile: a new soldier's first
      *  scan of ~69 unknown tiles put 69% of first turns over the limit, lc25ad 9%) */
@@ -55,6 +57,10 @@ public class Mem {
         else if (c == ALLY_P) bbP[y] |= bit;
         else if (c == ENEMY) { bbE[y] |= bit; bbBad[y] |= bit; }
         else if (c != EMPTY) bbBad[y] |= bit;
+        if (c == WALL || c == RUIN) {
+            bbWall[y] |= bit;
+            wallVer++;
+        }
     }
 
     // v1.13 expansion: which 5x5 cells some unit of ours has seen (its center tile known), shared through
@@ -68,7 +74,7 @@ public class Mem {
         tile = new int[G.W * G.H];
         int hh = G.H;
         long all = G.W >= 64 ? -1L : (1L << G.W) - 1;
-        bbBad = new long[hh]; bbE = new long[hh]; bbS = new long[hh]; bbP = new long[hh];
+        bbBad = new long[hh]; bbE = new long[hh]; bbS = new long[hh]; bbP = new long[hh]; bbWall = new long[hh];
         for (int y = hh; --y >= 0; ) bbBad[y] = all;
         CW = (G.W + 4) / 5;
         CH = (G.H + 4) / 5;
@@ -147,6 +153,10 @@ public class Mem {
                     else if (c == ALLY_P) { bbP[y] |= bit; bbBad[y] &= ~bit; }
                     else if (c == ALLY_S) { bbS[y] |= bit; bbBad[y] &= ~bit; }
                     else if (c == ENEMY) bbE[y] |= bit;
+                    else {   // wall or ruin
+                        bbWall[y] |= bit;
+                        wallVer++;
+                    }
                 } else if (oc != c) bbSet(l.x, l.y, old, nv);
             }
             if (oc == UNK) {

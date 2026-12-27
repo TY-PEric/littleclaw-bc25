@@ -35,8 +35,12 @@ public class Micro {
                     int nd = G.here.add(c).distanceSquaredTo(t);
                     if (nd < bd) { bd = nd; best = c; }
                 }
-                if (best != null && (bd <= 9 || d > 25)) Nav.move(best);
-                else if (best == null || d > 25) Nav.goTo(t);
+                // lc25be: a step into range, else walk closer with the pathing (it stops at the edge of the tower's
+                // range, so a later turn's step goes in and hits). Before, a ready soldier at r2 10-25 with no step
+                // into range neither moved nor called the pathing: on MoneyTower 8 soldiers stood 100-250 rounds
+                // behind a wall at r2 16 from the tower they were sent to hit
+                if (best != null && bd <= 9) Nav.move(best);
+                else Nav.goTo(t);
             }
             if (G.rc.canAttack(t)) {
                 G.rc.attack(t);
