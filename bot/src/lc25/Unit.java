@@ -84,6 +84,62 @@ public class Unit {
         return true;
     }
 
+    static int[] sax = new int[16], say = new int[16];
+
+    /** lc25: a unit that would stand still this turn picks the best of here and the 8 tiles around it: its work at
+     *  w stays within r2 (w null: anywhere), fewer allies within r2 2 (units and towers: each costs a paint at the end
+     *  of every turn, two on enemy paint), our paint under it (neutral costs 1, enemy 2, moppers twice), no known
+     *  enemy tower range. Moves only if strictly better. Against the champion our units ended a turn next to 0.53
+     *  allies and lost 0.58 paint a turn to it; the champion's 0.25 and 0.26. About 500-1500 bytecodes. */
+    static boolean settle(MapLocation w, int r2) throws GameActionException {
+        if (!G.rc.isMovementReady() || Clock.getBytecodesLeft() < 2500) return false;
+        MapLocation h = G.here;
+        int hx = h.x, hy = h.y, n = 0;
+        RobotInfo[] rs = Mem.robots;
+        for (int k = rs.length; --k >= 0; ) {
+            RobotInfo r = rs[k];
+            if (r.team != G.me) continue;
+            MapLocation l = r.location;
+            int dx = l.x - hx, dy = l.y - hy;
+            if (dx < -2 || dx > 2 || dy < -2 || dy > 2) continue;
+            sax[n] = dx;
+            say[n] = dy;
+            if (++n == 16) break;
+        }
+        int mm = G.type == UnitType.MOPPER ? 2 : 1;
+        int bs = spotCost(hx, hy, 0, 0, n, mm), best = -1;
+        if (bs == 0) return false;
+        for (int d = 8; --d >= 0; ) {
+            int dx = Nav.DX[d], dy = Nav.DY[d], x = hx + dx, y = hy + dy;
+            if (w != null) {
+                int ex = w.x - x, ey = w.y - y;
+                if (ex * ex + ey * ey > r2) continue;
+            }
+            if (!G.rc.canMove(Nav.DIR[d])) continue;
+            int c = spotCost(x, y, dx, dy, n, mm);
+            if (c >= bs || (Mem.net > 0 && Nav.inTowerRange(new MapLocation(x, y)))) continue;
+            bs = c;
+            best = d;
+        }
+        if (best < 0) return false;
+        Nav.move(Nav.DIR[best]);
+        Nav.why = 's';
+        return true;
+    }
+
+    /** paint lost at the end of a turn on (x, y), which is (sx, sy) from me, with the n allies in sax/say */
+    static int spotCost(int x, int y, int sx, int sy, int n, int mm) {
+        int a = 0;
+        for (int k = n; --k >= 0; ) {
+            int ex = sax[k] - sx, ey = say[k] - sy;
+            if (ex >= -1 && ex <= 1 && ey >= -1 && ey <= 1) a++;
+        }
+        int c = Mem.tile[y * G.W + x] & 7;
+        if (c == Mem.ENEMY) return 2 * a + 2 * mm;
+        if (c == Mem.EMPTY || c == Mem.UNK) return a + mm;
+        return a;
+    }
+
     static int alliesNear(MapLocation l, int r2) {
         RobotInfo[] rs = Mem.robots;
         int n = 0;

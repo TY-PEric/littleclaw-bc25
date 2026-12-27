@@ -483,7 +483,12 @@ public class Nav {
         // the carrot runs up to AHEAD tiles (king moves) ahead of me
         for (int k = MAX_STEPS; --k >= 0 && tail - head < 16 && cx - hx < AHEAD && hx - cx < AHEAD && cy - hy < AHEAD
                 && hy - cy < AHEAD && Clock.getBytecodesLeft() > 3000 && carrotStep(); ) ;
-        if (cx == hx && cy == hy) return false;   // at the end of the path (target, edge of a tower range, unreachable)
+        if (cx == hx && cy == hy) {   // at the end of the path (target, edge of a tower range, unreachable)
+            // lc25: or the carrot could not run (the turn is nearly out of bytecodes, typically right after a new
+            // target cleared the path): a plain step toward the target beats standing (0.4% of unit-turns stood so)
+            if (!unreachable && !atEdge && Clock.getBytecodesLeft() <= 3000 && h.distanceSquaredTo(t) > 2) return greedy(t);
+            return false;
+        }
         // the shortest way to the carrot round the units in sight; a long way round only after waiting two turns
         // (the unit in front usually moves on)
         int via = -1;
@@ -569,6 +574,22 @@ public class Nav {
             tmpUntil[k] = G.round + 20;
             if (tmpUntil[k] > tmpLast) tmpLast = tmpUntil[k];
             blockedTurns = 0;
+        }
+        return false;
+    }
+
+    /** lc25: one step that gets strictly nearer t (straight, then the two 45-degree turns), off walls, ruins and
+     *  tower ranges; about 150 bytecodes */
+    static boolean greedy(MapLocation t) throws GameActionException {
+        MapLocation h = G.here;
+        int d0 = h.distanceSquaredTo(t), di = dirTo(t.x - h.x, t.y - h.y);
+        for (int k = 0; k < 3; k++) {
+            int dd = k == 0 ? di : (k == 1 ? (di + 1) & 7 : (di + 7) & 7);
+            int nx = h.x + DX[dd], ny = h.y + DY[dd], ex = t.x - nx, ey = t.y - ny;
+            if (ex * ex + ey * ey >= d0 || blocked(nx, ny) || !G.rc.canMove(DIR[dd])) continue;
+            move(DIR[dd]);
+            why = 'y';
+            return true;
         }
         return false;
     }

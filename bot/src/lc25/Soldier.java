@@ -20,6 +20,7 @@ public class Soldier {
         switch (Jobs.job) {
             case Plan.REFILL:
                 if (!Unit.refill(t)) Jobs.set(Plan.EXPLORE, null, "tower gone");
+                else if (G.here.distanceSquaredTo(t) <= 2) Unit.settle(t, 2);   // lc25: waiting at the tower: the least crowded side
                 if (Jobs.rbWait > 0 && fixRing(t)) { G.trig[1]++; Jobs.rbWait = 1; }   // v1.9 supply, step 2: keep waiting while fixing
                 if (Clock.getBytecodesLeft() > 2500) Micro.paintAny();   // lc25bf: an unguarded paint scan (~1.2k) after a walk ran turns over
                 break;
@@ -257,6 +258,7 @@ public class Soldier {
             }
             G.why("tower", ru, "enemy paint " + pEnemy + " blocks");
             if (G.here.distanceSquaredTo(ru) > 8) Nav.goTo(ru);
+            else Unit.settle(ru, 8);   // lc25: waiting for a mopper: out of the way of the one coming to clean
             if (Clock.getBytecodesLeft() > 2500) Micro.paintAny();   // lc25bf: an unguarded paint scan (~1.2k) after a walk ran turns over
             return;
         }
@@ -271,7 +273,11 @@ public class Soldier {
                 return;
             }
         }
-        if (G.rc.getMoney() < 1000) { Jobs.progress(); G.why("tower", ru, "wait chips " + G.rc.getMoney()); }
+        if (G.rc.getMoney() < 1000) {
+            Jobs.progress();
+            G.why("tower", ru, "wait chips " + G.rc.getMoney());
+            if (G.here.distanceSquaredTo(ru) <= 2) Unit.settle(ru, 2);   // lc25: completing needs r2 2
+        }
         else G.why("tower", ru, "pattern not accepted" + (G.DEV ? whyNot(ru) : ""));
         if (Clock.getBytecodesLeft() > 2500) Micro.paintAny();   // lc25bf: an unguarded paint scan (~1.2k) after a walk ran turns over
     }

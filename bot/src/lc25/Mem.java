@@ -167,11 +167,12 @@ public class Mem {
             if (c == ENEMY) {
                 ne++;
                 int d = h.distanceSquaredTo(l);
-                if (d < bestE) { bestE = d; e = l; }
+                // lc25: not one in a known enemy tower's range (the pathing stops at its edge)
+                if (d < bestE && (net == 0 || !Nav.inTowerRange(l))) { bestE = d; e = l; }
             } else if (c == EMPTY) {
                 nm++;
                 int d = h.distanceSquaredTo(l);
-                if (d < bestM && d > 0) { bestM = d; m = l; }
+                if (d < bestM && d > 0 && (net == 0 || !Nav.inTowerRange(l))) { bestM = d; m = l; }
             }
         }
         if (r2 >= 0) {

@@ -181,6 +181,59 @@ public class Micro {
         G.why("clean", ru, ne > 0 ? "enemy paint on ruin" : "going to look");
     }
 
+    // ---------------- lc25: where to splash next ----------------
+    // A splash comes every 5 turns (action cooldown 50) and the move cooldown is 10: a splasher can walk 4 tiles between
+    // two splashes. lc25bk walked to the nearest single empty or enemy tile, stopped within r2 2 of it and, when the
+    // tiles around it did not reach splash(7), stood there: 37% of its turns doing nothing (the champion's 2%), 164
+    // tiles a game in rounds 1-300 against the champion's 352.
+    static final int[] POP3 = {0, 1, 1, 2, 1, 2, 2, 3};
+    // candidate centers: a 2-tile lattice within vision (r2 20), and the steps past 2 it takes to get one in reach
+    static final int[] GDX = {0, 2, -2, 0, 0, 2, 2, -2, -2, 4, -4, 0, 0, 4, 4, -4, -4, 2, 2, -2, -2};
+    static final int[] GDY = {0, 0, 0, 2, -2, 2, -2, 2, -2, 0, 0, 4, -4, 2, -2, 2, -2, 4, -4, 4, -4};
+    static final int[] GPEN = {0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2};
+    static long[] gE = new long[13], gM = new long[13], gS = new long[13];
+    static MapLocation goal;
+
+    /** the lattice point in sight where a splash scores most by memory (enemy paint within r2 2 of the center: 3, an
+     *  empty tile within r2 4: 1), less a point per step past 2 to get it in reach; not one with our secondary paint
+     *  in reach (a pattern) or in a known enemy tower's range. Sets and returns goal, null if none reaches minScore.
+     *  Row bitboards of Mem, about 2500 bytecodes. */
+    static MapLocation splashGoal(int minScore) {
+        int hx = G.here.x, hy = G.here.y, W = G.W, H = G.H;
+        long full = (1L << W) - 1;
+        long[] bE = Mem.bbE, bB = Mem.bbBad, bP = Mem.bbP, bS = Mem.bbS, E = gE, M = gM, S = gS;
+        for (int i = 13; --i >= 0; ) {
+            int y = hy - 6 + i;
+            if (y < 0 || y >= H) { E[i] = 0; M[i] = 0; S[i] = 0; continue; }
+            E[i] = bE[y] << 1;
+            M[i] = (~(bB[y] | bP[y] | bS[y]) & full) << 1;
+            S[i] = bS[y] << 1;
+        }
+        // E, M, S hold each row shifted left by one: bits x-1, x, x+1 of a row are (v >>> x) & 7
+        int[] P = POP3;
+        MapLocation best = null;
+        int bs = minScore - 1;
+        for (int k = 21; --k >= 0; ) {
+            int x = hx + GDX[k], y = hy + GDY[k];
+            if (x < 0 || y < 0 || x >= W || y >= H) continue;
+            int i = y - hy + 6;
+            long m0 = M[i];
+            int v = 3 * (P[(int) ((E[i - 1] >>> x) & 7)] + P[(int) ((E[i] >>> x) & 7)] + P[(int) ((E[i + 1] >>> x) & 7)])
+                    + P[(int) ((M[i - 1] >>> x) & 7)] + P[(int) ((m0 >>> x) & 7)] + P[(int) ((M[i + 1] >>> x) & 7)]
+                    + (int) ((M[i - 2] >>> (x + 1)) & 1) + (int) ((M[i + 2] >>> (x + 1)) & 1)
+                    + (int) (((m0 << 1) >>> x) & 1) + (int) ((m0 >>> (x + 3)) & 1) - GPEN[k];
+            if (v <= bs) continue;
+            if ((((S[i - 1] | S[i] | S[i + 1]) >>> x) & 7) != 0 || (((S[i - 2] | S[i + 2]) >>> (x + 1)) & 1) != 0
+                    || (((S[i] << 1) >>> x) & 1) != 0 || ((S[i] >>> (x + 3)) & 1) != 0) continue;
+            MapLocation c = new MapLocation(x, y);
+            if (Mem.net > 0 && Nav.inTowerRange(c)) continue;
+            bs = v;
+            best = c;
+        }
+        goal = best;
+        return best;
+    }
+
     // ---------------- splash where it paints the most ----------------
     static int[] vNear = new int[81], vFar = new int[81];
 

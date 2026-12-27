@@ -25,12 +25,20 @@ public class Mopper {
                 break;
         }
         if (!acted) Micro.mop(focus);
+        // lc25: cooling down next to the enemy paint: stand where fewer allies touch me (moppers lose paint twice as
+        // fast off our paint, and cleaning a ruin's 5x5 put them next to the soldiers painting it: 9% of our paint
+        // lost to crowding against the champion)
+        MapLocation w = Jobs.job == Plan.CLEAN ? work : (Jobs.job == Plan.MOP ? t : null);
+        if (w != null && G.here.distanceSquaredTo(w) <= 2) Unit.settle(w, 2);
         G.prof();
         Comms.unitReport();
     }
 
     /** go to the enemy paint inside the ruin's 5x5; when none is left, clear the ruin's flag */
+    static MapLocation work;   // lc25: the enemy tile of the ruin's 5x5 I go for (null: none known)
+
     static void cleanRuin(MapLocation ru) throws GameActionException {
+        work = null;
         int w = G.W;
         int[] t = Mem.tile;
         MapLocation h = G.here, best = null;
@@ -54,6 +62,7 @@ public class Mopper {
             return;
         }
         MapLocation go = best != null ? best : ru;
+        work = best;
         if (h.distanceSquaredTo(go) > 2) Nav.goTo(go);
         G.why("clean", ru, best != null ? "enemy paint on ruin" : "going to look");
     }
