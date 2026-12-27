@@ -171,13 +171,21 @@ public class Jobs {
 
     static void soldierJobs() throws GameActionException {
         int r = G.round, paint = G.rc.getPaint();
-        MapLocation fr = Mem.nearestFreeRuin;
-        if (fr == null) fr = Mem.knownFree;
-        if (fr != null && G.rc.getNumberTowers() < 25) {
-            int n = Unit.soldiersNear(fr, 8) - (G.here.distanceSquaredTo(fr) <= 8 ? 1 : 0);
-            if (n < 2) consider(Plan.TOWER, fr, n, "free ruin");
+        if (G.rc.getNumberTowers() < 25) {
+            // v1.10 opening module: the nearest free ruin no closer soldier of ours can see; else join one as before
+            MapLocation fr = (job != Plan.TOWER || ((r + G.id) % 3) == 0) ? freeRuinFor() : null;
+            if (fr != null) consider(Plan.TOWER, fr, 0, "free ruin, mine");
+            else {
+                fr = Mem.nearestFreeRuin;
+                if (fr == null) fr = Mem.knownFree;
+                if (fr != null) {
+                    int n = Unit.soldiersNear(fr, 8) - (G.here.distanceSquaredTo(fr) <= 8 ? 1 : 0);
+                    if (n < 2) consider(Plan.TOWER, fr, n, "free ruin");
+                }
+            }
         }
-        if (r > 30 && r != G.spawnRound && paint >= Plan.SRP_MIN_PAINT && (r + G.id) % 2 == 0
+        boolean lean = Plan.lean();
+        if (r > 30 && !lean && r != G.spawnRound && paint >= Plan.SRP_MIN_PAINT && (r + G.id) % 2 == 0
                 && Plan.value(Plan.SRP, G.type) > 0 && Clock.getBytecodesLeft() > 9000) {
             consider(Plan.SRP, Soldier.srpSite(), 0, "srp site");
         }
@@ -186,7 +194,7 @@ public class Jobs {
             int s = Mem.slotAt(et);
             if (s >= 0 && Plan.attackOk(G.type, Mem.ttype[s], et)) consider(Plan.ATTACK, et, 0, "enemy tower");
         }
-        consider(Plan.PAINT, Mem.nearestEmpty, 0, "empty tile");
+        if (!lean) consider(Plan.PAINT, Mem.nearestEmpty, 0, "empty tile");   // v1.10 opening: explore for ruins instead
         // v1.9 supply, step 3: chips piling up and the level-two money tower at home has no ring: paint it, so the tower
         // can blow itself up and come back with 500 paint whenever we have 2000 chips (it has no paint income)
         if (r > Plan.RING_ROUND && paint >= Plan.RING_PAINT && G.rc.getMoney() >= Plan.RING_CHIPS) {
@@ -194,6 +202,29 @@ public class Jobs {
             if (Mem.ringSite != null) consider(Plan.RING, Mem.ringSite, Unit.soldiersNear(Mem.ringSite, 8)
                     - (G.here.distanceSquaredTo(Mem.ringSite) <= 8 ? 1 : 0), "home ring");
         }
+    }
+
+    /** v1.10 opening module: nearest known free ruin within Plan.SPREAD_R steps that no soldier of ours in sight is closer
+     *  to (equal distance: the lower id has it) */
+    static MapLocation freeRuinFor() {
+        MapLocation h = G.here, best = null;
+        RobotInfo[] rs = Mem.robots;
+        int rnd = G.round, bd = Plan.SPREAD_R + 1;
+        for (int s = Mem.nRuin; --s >= 0; ) {
+            if (Mem.owner[s] != 0 || Mem.info[s] == 0 || Mem.blockedUntil[s] > rnd || Mem.dirty[s] != 0) continue;
+            MapLocation l = Mem.ruin[s];
+            int d = G.cheb(h, l);
+            if (d >= bd) continue;
+            boolean taken = false;
+            for (int k = rs.length; --k >= 0; ) {
+                RobotInfo o = rs[k];
+                if (o.team != G.me || o.type != UnitType.SOLDIER) continue;
+                int e = G.cheb(o.location, l);
+                if (e < d || (e == d && o.ID < G.id)) { taken = true; break; }
+            }
+            if (!taken) { bd = d; best = l; }
+        }
+        return best;
     }
 
     static void mopperJobs() throws GameActionException {

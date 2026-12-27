@@ -326,6 +326,7 @@ public class Micro {
     /** paint one tile: a marked tile with the wrong color, else the nearest empty unmarked tile (mine first) */
     static void paintAny() throws GameActionException {
         if (!G.rc.isActionReady() || G.rc.getPaint() < 25) return;
+        boolean lean = G.type == UnitType.SOLDIER && Plan.lean();   // v1.10 opening: pattern tiles only
         MapLocation h = G.here;
         int w = G.W;
         int[] t = Mem.tile;
@@ -349,7 +350,7 @@ public class Micro {
                     if (code == want || code == Mem.ENEMY || code == Mem.UNK) continue;
                     s = d;
                     sec = mk == 2;
-                } else if (code == Mem.EMPTY) {
+                } else if (code == Mem.EMPTY && !lean) {
                     s = 100 + d;
                 } else continue;
                 if (s < bs) { bs = s; best = new MapLocation(x, y); bestSec = sec; }

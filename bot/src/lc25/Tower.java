@@ -67,6 +67,7 @@ public class Tower {
 
     static void spawn() throws GameActionException {
         if (!G.rc.isActionReady()) return;
+        if (Plan.holdSpawn()) { G.why("wait", null, "lean opening"); return; }
         UnitType t = Plan.spawnType(spawned, moppers);
         int chips = G.rc.getMoney(), paint = G.rc.getPaint();
         if (paint < t.paintCost) { G.why("wait", null, "paint " + paint + "<" + t.paintCost); return; }

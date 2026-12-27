@@ -116,6 +116,34 @@ public class Plan {
         }
     }
 
+    // v1.10 opening module: Kragle and the champion spawn 4 soldiers in rounds 1-5 and nothing more until a median round
+    // 60-80, and put the chips into towers 3-6 (Kragle r18/30/57/88, champion r24/33/48/70). We spawned 5 soldiers and a
+    // mopper by round 10 and 7+1 by round 30; our towers 4-6 came at r48-55/71-89/109-122 with chips at 725-1070.
+    static final int LEAN_END = 60, LEAN_TOWERS = 6;
+    /** opening: each starting tower spawns two units, new towers none, until LEAN_END or LEAN_TOWERS towers, unless an
+     *  enemy unit is in the tower's sight */
+    static boolean holdSpawn() {
+        // third version: enemy paint in the tower's sight means moppers (spawnType makes them); on SandyBeach the
+        // hold kept them back, no ruin got clean and the second version never built a third tower
+        if (!lean() || Mem.nEnemyUnits > 0 || Mem.nEnemyPaint >= 4) return false;
+        // second version: our four soldiers did not turn the chips into towers fast enough (2000+ idle from round 20
+        // to 60 in the smoke games), so idle chips buy another soldier
+        if (G.rc.getMoney() >= LEAN_IDLE_CHIPS) return false;
+        return G.spawnRound > 1 || Tower.spawned >= 2;
+    }
+    static final int LEAN_IDLE_CHIPS = 2200;
+    /** the opening window: soldiers paint tower patterns only (the champion's soldiers made 138 paint actions inside ruin
+     *  squares and 8 elsewhere in rounds 1-60; ours 102 and 55 even with the spawn hold) */
+    static boolean lean() {
+        int n = G.rc.getNumberTowers();
+        // third version: no new tower by LEAN_GIVEUP means the plan does not work on this map, play as before
+        return !rushNow() && G.round < LEAN_END && n < LEAN_TOWERS && (n > 2 || G.round < LEAN_GIVEUP);
+    }
+    static final int LEAN_GIVEUP = 30;
+    /** v1.10 opening module: a soldier takes the nearest free ruin (within this many steps) that no soldier of ours it
+     *  can see is closer to; we had 3-4 soldiers painting each tower, Kragle and the champion 1-2 */
+    static final int SPREAD_R = 30;
+
     /** chips a tower keeps back so soldiers can finish towers (1000 each) */
     static int chipReserve(int towerPaint) {
         if (rushNow() || towerPaint >= 900) return 0;

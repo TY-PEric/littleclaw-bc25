@@ -248,7 +248,9 @@ public class Soldier {
             if (G.rc.canCompleteTowerPattern(tt, ru)) {
                 G.rc.completeTowerPattern(tt, ru);
                 if (s >= 0) Mem.setRuin(s, 1, Mem.typeCode(tt), 500, G.round + 1);
-                Jobs.set(Plan.EXPLORE, null, "built " + G.tname(tt) + Mem.typeCode(tt));
+                // v1.10 opening: the new tower holds 500 and stands next to me; top up there before walking off
+                if (G.rc.getPaint() < Plan.refillHi(G.type)) Jobs.set(Plan.REFILL, ru, "built " + G.tname(tt) + Mem.typeCode(tt) + ", top up");
+                else Jobs.set(Plan.EXPLORE, null, "built " + G.tname(tt) + Mem.typeCode(tt));
                 return;
             }
         }
