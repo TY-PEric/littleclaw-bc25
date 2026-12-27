@@ -2,129 +2,50 @@ package lc25;
 
 import battlecode.common.*;
 
-/** Soldiers: build towers on free ruins, build resource patterns (SRP), paint territory, hit enemy towers
- *  with a friend (attack then step out), refill at towers. One task at a time, kept until done or stuck. */
+/** Soldier execution: does whatever job Jobs gave it (build a tower, build a resource pattern, hit a tower,
+ *  paint, explore, refill). Choosing the job is not done here. */
 public class Soldier {
-    static final int EXPLORE = 0, REFILL = 1, TOWER = 2, SRP = 3, ATTACK = 4;
-    static final String[] NAMES = {"explore", "refill", "tower", "srp", "attack"};
-    static int task = EXPLORE;
-    static MapLocation tl;
-    static int since, lastProgress;
-    static MapLocation resume;
-    static int resumeTask;
-
     // SRP sites we gave up on or finished: center index -> round until we skip it
     static int[] srpSkip;
 
     static void turn() throws GameActionException {
         Unit.start("SOL");
         if (srpSkip == null) srpSkip = new int[G.W * G.H / 16 + 64];
-        decide();
+        Jobs.pick();
         G.prof();
-        act();
-        G.prof();
-        Comms.unitSend();
-    }
-
-    static void setTask(int t, MapLocation l, String why) {
-        if (t != task || l == null || tl == null || !l.equals(tl)) {
-            task = t;
-            tl = l;
-            since = G.round;
-            lastProgress = G.round;
-        }
-        G.why(NAMES[t], l, why);
-    }
-
-    static void decide() throws GameActionException {
-        int paint = G.rc.getPaint();
-        int r = G.round;
-        if (task != REFILL && paint < 40) {
-            MapLocation t = Mem.allyTowerFor(60);
-            if (t != null) {
-                if (task == TOWER || task == SRP) { resume = tl; resumeTask = task; }
-                setTask(REFILL, t, "paint " + paint);
-                return;
-            }
-        }
-        switch (task) {
-            case REFILL: {
-                if (paint >= 150) {
-                    if (resume != null) { setTask(resumeTask, resume, "back after refill"); resume = null; }
-                    else setTask(EXPLORE, null, "refilled");
-                } else {
-                    MapLocation t = Mem.allyTowerFor(30);
-                    if (t == null) setTask(EXPLORE, null, "no tower with paint");
-                    else if (!t.equals(tl)) setTask(REFILL, t, "other tower");
-                }
+        MapLocation t = Jobs.tgt;
+        switch (Jobs.job) {
+            case Plan.REFILL:
+                if (!Unit.refill(t)) Jobs.set(Plan.EXPLORE, null, "tower gone");
+                Micro.paintAny();
                 break;
-            }
-            case TOWER: {
-                int s = Mem.slotAt(tl);
-                if (s < 0 || Mem.owner[s] != 0) { setTask(EXPLORE, null, "ruin taken"); break; }
-                if (r - since > 150 || r - lastProgress > 40) {
-                    Mem.blockedUntil[s] = r + 120;
-                    setTask(EXPLORE, null, "tower stuck");
-                }
+            case Plan.TOWER: buildTower(t); break;
+            case Plan.SRP: buildSrp(t); break;
+            case Plan.ATTACK: Micro.soldierHitTower(t); break;
+            case Plan.PAINT:
+                Micro.paintAny();
+                if (G.here.distanceSquaredTo(t) > 2) Nav.goTo(t);
+                if (Clock.getBytecodesLeft() > 2500) Micro.paintAny();
                 break;
-            }
-            case SRP: {
-                if (r - since > 90 || r - lastProgress > 30) {
-                    skipSrp(tl, 150);
-                    setTask(EXPLORE, null, "srp stuck");
-                }
-                break;
-            }
-            case ATTACK: {
-                int s = Mem.slotAt(tl);
-                if (s < 0 || Mem.owner[s] != 2) { setTask(EXPLORE, null, "enemy tower gone"); break; }
-                if (G.rc.getHealth() < 80) { setTask(EXPLORE, null, "low hp"); break; }
-                break;
-            }
             default:
+                Micro.paintAny();
+                Nav.goTo(t);
+                if (Clock.getBytecodesLeft() > 2500) Micro.paintAny();
                 break;
         }
-        if (task != EXPLORE) return;
-        RobotInfo et = Mem.nearestEnemyTower;
-        if (et != null && G.rc.getHealth() >= 150 && paint >= 60 && Mem.typeCode(et.type) != 2
-                && Unit.alliesNear(et.location, 25) >= 1) {
-            setTask(ATTACK, et.location, "enemy tower, friend near");
-            return;
-        }
-        MapLocation fr = Mem.nearestFreeRuin;
-        if (fr != null && G.rc.getNumberTowers() < 25 && Unit.soldiersNear(fr, 8) < 2) {
-            setTask(TOWER, fr, "free ruin");
-            return;
-        }
-        if (r > 30 && r != G.spawnRound && G.rc.getMoney() >= 250 && paint >= 100 && (r + G.id) % 3 == 0) {
-            MapLocation c = srpSite();
-            if (c != null) { setTask(SRP, c, "srp site"); return; }
-        }
-        G.why("explore", Nav.exploreT, "nothing better");
-    }
-
-    static void act() throws GameActionException {
-        switch (task) {
-            case REFILL:
-                if (!Unit.refill(tl)) setTask(EXPLORE, null, "tower gone");
-                paintAny();
-                break;
-            case TOWER: buildTower(); break;
-            case SRP: buildSrp(); break;
-            case ATTACK: attackTower(); break;
-            default: explore(); break;
-        }
+        G.prof();
+        Comms.unitReport();
     }
 
     // ---------------- patterns ----------------
     static MapLocation pNext;
     static boolean pNextSec;
-    static int pMarked, pMismatch, pEnemy, pUnknown;
+    static int pMarked, pMismatch, pEnemy, pUnknown, pBits;
 
     /** look at the 5x5 around c: count our marks, tiles whose paint differs from the mark, enemy paint */
     static void patternState(MapLocation c, boolean tower) {
         pNext = null;
-        pMarked = pMismatch = pEnemy = pUnknown = 0;
+        pMarked = pMismatch = pEnemy = pUnknown = pBits = 0;
         int bd = 1 << 30;
         MapLocation h = G.here;
         int w = G.W;
@@ -142,6 +63,7 @@ public class Soldier {
                 if (code == Mem.ENEMY) pEnemy++;
                 if (mk == 0) continue;
                 pMarked++;
+                if (mk == 2) pBits |= 1 << ((dx + 2) * 5 + (dy + 2));
                 int want = mk == 2 ? Mem.ALLY_S : Mem.ALLY_P;
                 if (code == want || code == Mem.ENEMY) continue;
                 pMismatch++;
@@ -158,36 +80,37 @@ public class Soldier {
         if (G.here.distanceSquaredTo(pNext) > 9) Nav.goTo(pNext);
         if (G.rc.isActionReady() && G.rc.getPaint() >= 5 && G.rc.canAttack(pNext)) {
             G.rc.attack(pNext, pNextSec);
-            int i = pNext.y * G.W + pNext.x;
-            Mem.tile[i] = (Mem.tile[i] & ~7) | (pNextSec ? Mem.ALLY_S : Mem.ALLY_P);
-            lastProgress = G.round;
+            Mem.setCode(pNext, pNextSec ? Mem.ALLY_S : Mem.ALLY_P);
+            Jobs.progress();
             return true;
         }
         return false;
     }
 
-    static UnitType chooseTowerType() {
-        int n = G.rc.getNumberTowers();
-        int money = Mem.countTowers(1, 1), paintT = Mem.countTowers(1, 0);
-        if (Mem.nEnemyUnits >= 3 && n >= 6) return UnitType.LEVEL_ONE_DEFENSE_TOWER;
-        if (n < 4) return UnitType.LEVEL_ONE_MONEY_TOWER;
-        return paintT < 2 * money ? UnitType.LEVEL_ONE_PAINT_TOWER : UnitType.LEVEL_ONE_MONEY_TOWER;
+    /** are the 24 marks around the ruin exactly one tower type's pattern? */
+    static boolean towerMarks() {
+        if (pMarked < 24) return false;
+        int m = ~(1 << 12), b = pBits & m;
+        return b == (Mem.PAT_PAINT & m) || b == (Mem.PAT_MONEY & m) || b == (Mem.PAT_DEF & m);
     }
 
     static final UnitType[] TOWER_TYPES = {UnitType.LEVEL_ONE_PAINT_TOWER, UnitType.LEVEL_ONE_MONEY_TOWER, UnitType.LEVEL_ONE_DEFENSE_TOWER};
 
-    static void buildTower() throws GameActionException {
-        MapLocation ru = tl;
+    static void buildTower(MapLocation ru) throws GameActionException {
         patternState(ru, true);
-        if (pMarked == 0) {
+        int s = Mem.slotAt(ru);
+        if (pEnemy == 0 && pUnknown == 0) Mem.setDirty(s, 0, G.round);
+        boolean badMarks = pMarked > 0 && pUnknown == 0 && !towerMarks();
+        if (pMarked == 0 || badMarks) {
             if (G.here.distanceSquaredTo(ru) > 2) Nav.goTo(ru);
-            UnitType tt = chooseTowerType();
+            UnitType tt = Plan.towerType(G.rc.getNumberTowers(), Mem.countTowers(1, 1), Mem.countTowers(1, 0));
             if (G.rc.canMarkTowerPattern(tt, ru)) {
                 G.rc.markTowerPattern(tt, ru);
-                lastProgress = G.round;
-                G.why("tower", ru, "marked " + G.tname(tt) + Mem.typeCode(tt));
-            } else G.why("tower", ru, "going to mark");
-            paintAny();
+                Jobs.progress();
+                G.why("tower", ru, (badMarks ? "re-marked " : "marked ") + G.tname(tt) + Mem.typeCode(tt));
+                if (badMarks) G.trig[0]++;
+            } else G.why("tower", ru, badMarks ? "going to re-mark" : "going to mark");
+            Micro.paintAny();
             return;
         }
         if (pMismatch > 0) {
@@ -196,30 +119,47 @@ public class Soldier {
             return;
         }
         if (pEnemy > 0) {
-            if (G.round - lastProgress > 8) {
-                int s = Mem.slotAt(ru);
-                if (s >= 0) Mem.blockedUntil[s] = G.round + 60;
-                setTask(EXPLORE, null, "ruin blocked by enemy paint");
+            if (G.round - Jobs.lastProgress > Plan.DIRTY_WAIT) {
+                // post it for moppers and leave
+                Mem.setDirty(s, 1, G.round);
+                if (s >= 0) Mem.blockedUntil[s] = G.round + Plan.DIRTY_BLOCK;
+                Jobs.set(Plan.EXPLORE, null, "ruin blocked by enemy paint, posted");
                 return;
             }
             G.why("tower", ru, "enemy paint " + pEnemy + " blocks");
             if (G.here.distanceSquaredTo(ru) > 8) Nav.goTo(ru);
-            paintAny();
+            Micro.paintAny();
             return;
         }
         if (G.here.distanceSquaredTo(ru) > 2) Nav.goTo(ru);
         for (UnitType tt : TOWER_TYPES) {
             if (G.rc.canCompleteTowerPattern(tt, ru)) {
                 G.rc.completeTowerPattern(tt, ru);
-                int s = Mem.slotAt(ru);
                 if (s >= 0) Mem.setRuin(s, 1, Mem.typeCode(tt), 500, G.round + 1);
-                setTask(EXPLORE, null, "built " + G.tname(tt) + Mem.typeCode(tt));
+                Jobs.set(Plan.EXPLORE, null, "built " + G.tname(tt) + Mem.typeCode(tt));
                 return;
             }
         }
-        if (G.rc.getMoney() < 1000) { lastProgress = G.round; G.why("tower", ru, "wait chips " + G.rc.getMoney()); }
-        else G.why("tower", ru, "pattern not accepted");
-        paintAny();
+        if (G.rc.getMoney() < 1000) { Jobs.progress(); G.why("tower", ru, "wait chips " + G.rc.getMoney()); }
+        else G.why("tower", ru, "pattern not accepted" + (G.DEV ? whyNot(ru) : ""));
+        Micro.paintAny();
+    }
+
+    /** DEV: why completeTowerPattern refuses (fresh sensing, not memory) */
+    static String whyNot(MapLocation ru) throws GameActionException {
+        int bad = 0, unmarked = 0, unseen = 0;
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dy = -2; dy <= 2; dy++) {
+                if (dx == 0 && dy == 0) continue;
+                MapLocation l = new MapLocation(ru.x + dx, ru.y + dy);
+                if (!G.rc.canSenseLocation(l)) { unseen++; continue; }
+                MapInfo mi = G.rc.senseMapInfo(l);
+                PaintType mk = mi.getMark(), p = mi.getPaint();
+                if (mk == PaintType.EMPTY) { unmarked++; continue; }
+                if (mk != p) bad++;
+            }
+        }
+        return " bad " + bad + " unmarked " + unmarked + " unseen " + unseen + " towers " + G.rc.getNumberTowers() + " d2 " + G.here.distanceSquaredTo(ru);
     }
 
     // ---------------- SRP ----------------
@@ -228,16 +168,16 @@ public class Soldier {
     }
 
     static void skipSrp(MapLocation c, int rounds) {
-        if (c == null) return;
+        if (c == null || srpSkip == null) return;
         int k = srpKey(c);
         if (k >= 0 && k < srpSkip.length) srpSkip[k] = G.round + rounds;
     }
 
-    /** a resource-pattern center on the 4-grid (x%4==2, y%4==2) near me that is all paintable, has no enemy paint,
-     *  is not next to a ruin, and still has tiles to paint */
     static MapLocation[] nearRuins = new MapLocation[16];
     static int nNearRuins;
 
+    /** a resource-pattern center on the 4-grid (x%4==2, y%4==2) near me that is all paintable, has no enemy paint,
+     *  is not next to a ruin, and still has tiles to paint */
     static MapLocation srpSite() throws GameActionException {
         MapLocation h = G.here;
         MapLocation best = null;
@@ -263,7 +203,6 @@ public class Soldier {
     }
 
     static boolean srpOk(MapLocation c) throws GameActionException {
-        // no ruin whose 5x5 overlaps
         for (int s = nNearRuins; --s >= 0; ) if (G.cheb(nearRuins[s], c) <= 4) return false;
         int w = G.W;
         int[] t = Mem.tile;
@@ -278,29 +217,32 @@ public class Soldier {
             }
         }
         if (todo == 0) {
-            // fully painted: done already, or just needs completing
             if (G.rc.canSenseLocation(c) && G.rc.senseMapInfo(c).isResourcePatternCenter()) { skipSrp(c, 400); return false; }
         }
         return true;
     }
 
-    static void buildSrp() throws GameActionException {
-        MapLocation c = tl;
+    static void buildSrp(MapLocation c) throws GameActionException {
         if (G.rc.canSenseLocation(c) && G.rc.senseMapInfo(c).isResourcePatternCenter()) {
             skipSrp(c, 400);
-            setTask(EXPLORE, null, "srp active");
+            Jobs.set(Plan.EXPLORE, null, "srp active");
             return;
         }
+        if ((G.round + G.id) % 4 == 0) {
+            for (int s = Mem.nRuin; --s >= 0; ) {
+                if (G.cheb(Mem.ruin[s], c) <= 4) { skipSrp(c, 400); Jobs.set(Plan.EXPLORE, null, "srp overlaps a ruin"); return; }
+            }
+        }
         patternState(c, false);
-        if (pEnemy > 0) { skipSrp(c, 100); setTask(EXPLORE, null, "srp has enemy paint"); return; }
+        if (pEnemy > 0) { skipSrp(c, 100); Jobs.set(Plan.EXPLORE, null, "srp has enemy paint"); return; }
         if (pMarked < 25) {
             if (G.here.distanceSquaredTo(c) > 8) Nav.goTo(c);
             if (G.rc.canMarkResourcePattern(c)) {
                 G.rc.markResourcePattern(c);
-                lastProgress = G.round;
+                Jobs.progress();
                 G.why("srp", c, "marked");
             } else G.why("srp", c, "going to mark");
-            paintAny();
+            Micro.paintAny();
             return;
         }
         if (pMismatch > 0) {
@@ -312,85 +254,10 @@ public class Soldier {
         if (G.rc.canCompleteResourcePattern(c)) {
             G.rc.completeResourcePattern(c);
             skipSrp(c, 400);
-            setTask(EXPLORE, null, "srp done");
+            Jobs.set(Plan.EXPLORE, null, "srp done");
             return;
         }
         G.why("srp", c, G.rc.getMoney() < 200 ? "wait chips" : "not accepted");
-        if (G.rc.getMoney() < 200) lastProgress = G.round;
-    }
-
-    // ---------------- fighting a tower ----------------
-    static void attackTower() throws GameActionException {
-        MapLocation t = tl;
-        int d = G.here.distanceSquaredTo(t);
-        if (G.rc.isActionReady() && G.rc.getPaint() >= 5) {
-            if (d > 9 && G.rc.isMovementReady()) {
-                Direction best = null;
-                int bd = d;
-                for (Direction c : G.DIRS) {
-                    if (!G.rc.canMove(c)) continue;
-                    int nd = G.here.add(c).distanceSquaredTo(t);
-                    if (nd < bd) { bd = nd; best = c; }
-                }
-                if (best != null && (bd <= 9 || d > 25)) Nav.move(best);
-            }
-            if (G.rc.canAttack(t)) {
-                G.rc.attack(t);
-                G.why("attack", t, "hit");
-            } else G.why("attack", t, "approach");
-            if (G.here.distanceSquaredTo(t) <= 9 && G.rc.isMovementReady()) Nav.away(t);
-        } else {
-            if (d <= 9) Nav.away(t);
-            G.why("attack", t, "cooldown, out of range");
-        }
-    }
-
-    // ---------------- painting while walking ----------------
-    static void explore() throws GameActionException {
-        paintAny();
-        MapLocation e = Mem.nearestEmpty;
-        MapLocation t = (e != null && G.here.distanceSquaredTo(e) > 2) ? e : Nav.explore();
-        Nav.goTo(t);
-        paintAny();
-        if (task == EXPLORE) G.why("explore", t, e != null ? "empty tile" : "explore target");
-    }
-
-    /** paint one tile: a marked tile with the wrong color, else the tile under me, else the nearest empty unmarked tile */
-    static void paintAny() throws GameActionException {
-        if (!G.rc.isActionReady() || G.rc.getPaint() < 25) return;
-        MapLocation h = G.here;
-        int w = G.W;
-        int[] t = Mem.tile;
-        MapLocation best = null;
-        boolean bestSec = false;
-        int bs = 1 << 30;
-        for (int dx = -3; dx <= 3; dx++) {
-            int x = h.x + dx;
-            if (x < 0 || x >= w) continue;
-            for (int dy = -3; dy <= 3; dy++) {
-                int d = dx * dx + dy * dy;
-                if (d > 9) continue;
-                int y = h.y + dy;
-                if (y < 0 || y >= G.H) continue;
-                int v = t[y * w + x];
-                int code = v & 7, mk = (v >> 3) & 3;
-                int s;
-                boolean sec = false;
-                if (mk != 0) {
-                    int want = mk == 2 ? Mem.ALLY_S : Mem.ALLY_P;
-                    if (code == want || code == Mem.ENEMY || code == Mem.UNK) continue;
-                    s = d;
-                    sec = mk == 2;
-                } else if (code == Mem.EMPTY) {
-                    s = 100 + d;
-                } else continue;
-                if (s < bs) { bs = s; best = new MapLocation(x, y); bestSec = sec; }
-            }
-        }
-        if (best != null && G.rc.canAttack(best)) {
-            G.rc.attack(best, bestSec);
-            int i = best.y * w + best.x;
-            t[i] = (t[i] & ~7) | (bestSec ? Mem.ALLY_S : Mem.ALLY_P);
-        }
+        if (G.rc.getMoney() < 200) Jobs.progress();
     }
 }

@@ -3,6 +3,7 @@ package lc25;
 import battlecode.common.*;
 
 /** World model kept by each unit: tile memory, ruins and towers, map symmetry, and what it sensed this turn.
+ *  Facts only, no preferences: the queries take every threshold as an argument.
  *  tile[y*W+x] packs: bits 0-2 code, bits 3-4 our mark (1 primary, 2 secondary), bits 5+ ruin slot + 1. */
 public class Mem {
     static final int UNK = 0, WALL = 1, RUIN = 2, EMPTY = 3, ALLY_P = 4, ENEMY = 5, ALLY_S = 6;
@@ -14,8 +15,10 @@ public class Mem {
     static int[] owner = new int[MAXR];        // 0 no tower, 1 ally tower, 2 enemy tower
     static int[] ttype = new int[MAXR];        // 0 paint, 1 money, 2 defense
     static int[] tpaint = new int[MAXR];       // tower paint when last seen (ally towers)
-    static int[] info = new int[MAXR];         // round of the newest info about this ruin
-    static int[] sentAt = new int[MAXR];       // newest info round we already reported
+    static int[] dirty = new int[MAXR];        // 1: enemy paint on this free ruin's pattern area (a soldier gave up)
+    static int[] info = new int[MAXR];         // round this ruin was last seen or heard about
+    static int[] changed = new int[MAXR];      // round its owner, type or dirty flag last changed
+    static int[] sentAt = new int[MAXR];       // newest change already told to the tower we last talked to
     static int[] blockedUntil = new int[MAXR]; // soldiers skip this ruin until then
 
     static int sym = 7, symReported = 7;       // bit0 rotation, bit1 mirror x, bit2 mirror y
@@ -38,14 +41,6 @@ public class Mem {
         PAT_SRP = GameConstants.RESOURCE_PATTERN;
     }
 
-    static int pat(boolean[][] p) {
-        int v = 0;
-        for (int i = 0; i < 5; i++)
-            for (int j = 0; j < 5; j++)
-                if (p[i][j]) v |= 1 << (i * 5 + j);
-        return v;
-    }
-
     static int code(int x, int y) {
         return tile[y * G.W + x] & 7;
     }
@@ -54,13 +49,16 @@ public class Mem {
         return (tile[y * G.W + x] >> 3) & 3;
     }
 
-    static boolean isAlly(int c) {
-        return c == ALLY_P || c == ALLY_S;
+    static void setCode(MapLocation l, int c) {
+        int i = l.y * G.W + l.x;
+        tile[i] = (tile[i] & ~7) | c;
     }
 
-    /** read every tile in vision; note ruins, symmetry, nearest enemy paint and empty tile */
-    static void scan() throws GameActionException {
-        MapInfo[] infos = G.rc.senseNearbyMapInfos();
+    /** read every tile within r2 of me (whole vision when r2 < 0); note ruins, symmetry, nearest enemy paint and
+     *  empty tile. A small scan keeps last turn's nearest tiles if memory says they are still empty / enemy. */
+    static void scan(int r2) throws GameActionException {
+        MapLocation oldE = nearestEnemyPaint, oldM = nearestEmpty;
+        MapInfo[] infos = r2 < 0 ? G.rc.senseNearbyMapInfos() : G.rc.senseNearbyMapInfos(r2);
         near = infos;
         int w = G.W;
         int[] t = tile;
@@ -102,12 +100,17 @@ public class Mem {
                 if (d < bestM && d > 0) { bestM = d; m = l; }
             }
         }
+        if (r2 >= 0) {
+            if (e == null && oldE != null && code(oldE.x, oldE.y) == ENEMY && h.distanceSquaredTo(oldE) <= 20) e = oldE;
+            if (m == null && oldM != null && code(oldM.x, oldM.y) == EMPTY && h.distanceSquaredTo(oldM) <= 20) m = oldM;
+        }
         nEnemyPaint = ne;
         nEmptyNear = nm;
         nearestEnemyPaint = e;
         nearestEmpty = m;
     }
 
+    /** a tile seen for the first time: rule out symmetries it contradicts (walls and ruins only) */
     static void newTile(MapLocation l, int c) {
         if (c == RUIN) slotOf(l);
         if (sym == 1 || sym == 2 || sym == 4) return;
@@ -138,6 +141,10 @@ public class Mem {
         return nRuin++;
     }
 
+    static int slotAt(MapLocation l) {
+        return (tile[l.y * G.W + l.x] >> 5) - 1;
+    }
+
     static int typeCode(UnitType t) {
         switch (t) {
             case LEVEL_ONE_PAINT_TOWER: case LEVEL_TWO_PAINT_TOWER: case LEVEL_THREE_PAINT_TOWER: return 0;
@@ -146,12 +153,23 @@ public class Mem {
         }
     }
 
+    /** newer facts win; a tower on the ruin clears the dirty flag */
     static void setRuin(int s, int ow, int tt, int paint, int rnd) {
         if (s < 0 || rnd < info[s]) return;
+        int d = ow != 0 ? 0 : dirty[s];
+        if (owner[s] != ow || ttype[s] != tt || dirty[s] != d || info[s] == 0) changed[s] = rnd;
         owner[s] = ow;
         ttype[s] = tt;
         tpaint[s] = paint;
+        dirty[s] = d;
         info[s] = rnd;
+    }
+
+    static void setDirty(int s, int d, int rnd) {
+        if (s < 0 || dirty[s] == d) return;
+        dirty[s] = d;
+        changed[s] = rnd;
+        if (rnd > info[s]) info[s] = rnd;
     }
 
     /** robots in vision; towers and empty ruins update the ruin table */
@@ -214,8 +232,8 @@ public class Mem {
         return new MapLocation(l.x, G.H - 1 - l.y);
     }
 
-    /** nearest ally tower with at least minPaint paint when last seen; paint towers count as closer */
-    static MapLocation allyTowerFor(int minPaint) {
+    /** nearest ally tower with at least minPaint when last seen; non-paint towers count as d*3/2+8 */
+    static MapLocation towerFor(int minPaint) {
         MapLocation h = G.here, best = null;
         int bd = 99999;
         for (int s = nRuin; --s >= 0; ) {
@@ -227,13 +245,43 @@ public class Mem {
         return best;
     }
 
+    // one pass over the ruin table per turn (ruinPass): nearest known free ruin, enemy tower, dirty ruin
+    static MapLocation knownFree, knownEnemy, knownDirty;
+    static MapLocation[] et = new MapLocation[8];   // enemy towers within r2 64, for Nav
+    static int[] etr = new int[8];
+    static int net;
+
+    static void ruinPass(int maxD, int[] skipClean) {
+        MapLocation h = G.here;
+        int hx = h.x, hy = h.y, rnd = G.round;
+        int bf = maxD + 1, be = maxD + 1, bdt = maxD + 1;
+        MapLocation f = null, e = null, dt = null;
+        int n = 0;
+        for (int s = nRuin; --s >= 0; ) {
+            int ow = owner[s];
+            if (ow == 1 || info[s] == 0) continue;
+            MapLocation l = ruin[s];
+            int dx = l.x - hx, dy = l.y - hy;
+            if (dx < 0) dx = -dx;
+            if (dy < 0) dy = -dy;
+            int d = dx > dy ? dx : dy;
+            if (ow == 2) {
+                if (d <= 8 && n < 8) { et[n] = l; etr[n] = ttype[s] == 2 ? 16 : 9; n++; }
+                if (d < be) { be = d; e = l; }
+            } else {
+                if (d < bf && blockedUntil[s] <= rnd) { bf = d; f = l; }
+                if (dirty[s] != 0 && d < bdt && (skipClean == null || skipClean[s] <= rnd)) { bdt = d; dt = l; }
+            }
+        }
+        net = n;
+        knownFree = f;
+        knownEnemy = e;
+        knownDirty = dt;
+    }
+
     static int countTowers(int ow, int tt) {
         int n = 0;
         for (int s = nRuin; --s >= 0; ) if (owner[s] == ow && ttype[s] == tt) n++;
         return n;
-    }
-
-    static int slotAt(MapLocation l) {
-        return (tile[l.y * G.W + l.x] >> 5) - 1;
     }
 }

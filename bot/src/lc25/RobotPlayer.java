@@ -3,7 +3,8 @@ package lc25;
 import battlecode.common.*;
 
 /** Little Claw 2025 rehearsal bot, first version ("dumb but complete").
- *  Layers: Mem (world model) -> Nav + Comms -> per-unit task choice with a lock -> actions. */
+ *  Layers: Mem (world model) -> Nav, Comms (tools) -> Plan (knobs, STYLE) + Jobs (one dispatcher) -> Micro;
+ *  Soldier, Mopper, Splasher, Tower only execute. See bots/lc25/设计.md. */
 public class RobotPlayer {
     public static void run(RobotController rc) throws GameActionException {
         G.init(rc);

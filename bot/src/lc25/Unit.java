@@ -2,12 +2,21 @@ package lc25;
 
 import battlecode.common.*;
 
-/** Helpers shared by soldiers, splashers and moppers. */
+/** Start of every unit turn (sense, read messages) and small shared helpers. */
 public class Unit {
     static void start(String role) throws GameActionException {
         G.role = role;
         G.prof();
-        Mem.scan();
+        // whole vision every other turn and while working on a pattern, r2 8 otherwise (saves about 3000 bytecodes).
+        // Spawn turn: Mem.init already spent about W*H bytecodes, so big maps take the small scan and read all next turn.
+        // Splashers read everything only on turns they can splash (the splash scores tiles up to r2 16).
+        boolean full;
+        if (G.round == G.spawnRound) full = G.W * G.H <= 1600;
+        else if (G.round == G.spawnRound + 1) full = true;
+        else if (G.type == UnitType.SPLASHER) full = G.rc.isActionReady() && G.rc.getPaint() >= 50;
+        else full = ((G.round + G.id) & 1) == 0 || Jobs.job == Plan.TOWER || Jobs.job == Plan.SRP || Jobs.job == Plan.CLEAN;
+        G.fullScan = full;
+        Mem.scan(full ? -1 : 8);
         G.prof();
         Mem.senseUnits();
         G.prof();
@@ -24,7 +33,7 @@ public class Unit {
             if (G.home == null) G.home = G.here;
         }
         Comms.read();
-        Nav.prepare();
+        Mem.ruinPass(Plan.SEEK_R, G.type == UnitType.MOPPER ? Jobs.skipClean : null);
         G.prof();
     }
 
@@ -63,11 +72,15 @@ public class Unit {
     }
 
     static int soldiersNear(MapLocation l, int r2) {
+        return typeNear(l, r2, UnitType.SOLDIER);
+    }
+
+    static int typeNear(MapLocation l, int r2, UnitType t) {
         RobotInfo[] rs = Mem.robots;
         int n = 0;
         for (int k = rs.length; --k >= 0; ) {
             RobotInfo r = rs[k];
-            if (r.team == G.me && r.type == UnitType.SOLDIER && r.location.distanceSquaredTo(l) <= r2) n++;
+            if (r.team == G.me && r.type == t && r.location.distanceSquaredTo(l) <= r2) n++;
         }
         return n;
     }

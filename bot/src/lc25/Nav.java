@@ -2,8 +2,9 @@ package lc25;
 
 import battlecode.common.*;
 
-/** Movement: greedy step toward the target, bug-style wall following when blocked.
- *  Avoids known enemy tower ranges unless told otherwise, and prefers our own paint (no upkeep). */
+/** Movement only: how to get from here to a target (greedy step, bug-style wall following when blocked).
+ *  Avoids known enemy tower ranges unless told otherwise, and prefers our own paint (no upkeep).
+ *  Where to go is decided by Jobs, never here. */
 public class Nav {
     static MapLocation dest;
     static boolean following, rightHand;
@@ -11,33 +12,14 @@ public class Nav {
     static int startDist, followTurns;
     static boolean avoidTowers = true;
 
-    static MapLocation[] et = new MapLocation[8];
-    static int[] etr = new int[8];
-    static int net;
-
-    /** collect enemy towers near me once per turn */
-    static void prepare() {
-        net = 0;
-        MapLocation h = G.here;
-        for (int s = Mem.nRuin; --s >= 0; ) {
-            if (Mem.owner[s] != 2) continue;
-            MapLocation t = Mem.ruin[s];
-            if (h.distanceSquaredTo(t) <= 64 && net < 8) {
-                et[net] = t;
-                etr[net] = Mem.ttype[s] == 2 ? 16 : 9;
-                net++;
-            }
-        }
-    }
-
     static boolean safe(MapLocation l) {
         if (!avoidTowers) return true;
-        for (int k = net; --k >= 0; ) if (l.distanceSquaredTo(et[k]) <= etr[k]) return false;
+        for (int k = Mem.net; --k >= 0; ) if (l.distanceSquaredTo(Mem.et[k]) <= Mem.etr[k]) return false;
         return true;
     }
 
     static boolean inTowerRange(MapLocation l) {
-        for (int k = net; --k >= 0; ) if (l.distanceSquaredTo(et[k]) <= etr[k]) return true;
+        for (int k = Mem.net; --k >= 0; ) if (l.distanceSquaredTo(Mem.et[k]) <= Mem.etr[k]) return true;
         return false;
     }
 
@@ -53,6 +35,8 @@ public class Nav {
     }
 
     static void move(Direction d) throws GameActionException {
+        // a turn that ran past the bytecode limit resumes next round with stale checks: test again
+        if (!G.rc.canMove(d)) return;
         G.rc.move(d);
         G.here = G.rc.getLocation();
     }
@@ -124,20 +108,5 @@ public class Nav {
         }
         if (best != null && bs > h.distanceSquaredTo(from) * 4 - stepCost(h)) { move(best); return true; }
         return false;
-    }
-
-    // exploration target, kept until reached or stale
-    static MapLocation exploreT;
-    static int exploreSince;
-
-    static MapLocation explore() {
-        MapLocation h = G.here;
-        if (exploreT == null || h.distanceSquaredTo(exploreT) <= 8 || G.round - exploreSince > 45) {
-            int r = G.rand(10);
-            if (r < 3 && G.home != null) exploreT = Mem.mirror(G.home);
-            else exploreT = new MapLocation(G.rand(G.W), G.rand(G.H));
-            exploreSince = G.round;
-        }
-        return exploreT;
     }
 }

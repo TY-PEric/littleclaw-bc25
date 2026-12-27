@@ -2,14 +2,19 @@ package lc25;
 
 import battlecode.common.*;
 
-/** Messages: [type 4][x 6][y 6][data 16]. Units report to a tower they touch by paint; towers pass facts on to
- *  units in range and broadcast them to other towers. RUIN: data = round<<4 | owner<<2 | towerType. SYM: data = mask. */
+/** Messages: [type 4][x 6][y 6][data 16]. Mechanics only: encoding, sending, receiving, relaying.
+ *  What to report first comes from Plan.reportPri.
+ *  RUIN: data = (round & 2047)<<5 | dirty<<4 | owner<<2 | towerType.  SYM: data = mask.
+ *  Units report to an ally tower in range; when they reach a different tower they report everything again,
+ *  so facts travel between towers that cannot hear each other. Towers pass facts to units in range and
+ *  broadcast one fact a turn to other towers. */
 public class Comms {
     static final int RUIN = 1, SYM = 2;
 
     static int ruinMsg(int s) {
         MapLocation l = Mem.ruin[s];
-        return (RUIN << 28) | (l.x << 22) | (l.y << 16) | ((Mem.info[s] & 4095) << 4) | (Mem.owner[s] << 2) | Mem.ttype[s];
+        return (RUIN << 28) | (l.x << 22) | (l.y << 16) | ((Mem.info[s] & 2047) << 5) | (Mem.dirty[s] << 4)
+                | (Mem.owner[s] << 2) | Mem.ttype[s];
     }
 
     static int symMsg() {
@@ -28,11 +33,12 @@ public class Comms {
             if (x >= G.W || y >= G.H) return;
             int s = Mem.slotOf(new MapLocation(x, y));
             if (s < 0) return;
-            int rnd = (v >>> 4) & 4095;
+            int rnd = (v >>> 5) & 2047;
             if (rnd > Mem.info[s]) {
                 int ow = (v >>> 2) & 3;
                 Mem.setRuin(s, ow, v & 3, ow == 1 && Mem.tpaint[s] == 0 ? 150 : Mem.tpaint[s], rnd);
-                Mem.sentAt[s] = rnd; // heard it, no need to report it back
+                Mem.setDirty(s, ow == 0 ? (v >>> 4) & 1 : 0, rnd);
+                Mem.sentAt[s] = Mem.changed[s]; // heard it from a tower: no need to tell that tower back
             }
         } else if (t == SYM) {
             int m = Mem.sym & v & 7;
@@ -41,8 +47,11 @@ public class Comms {
         }
     }
 
-    /** a unit: report one new fact to an ally tower in range (one message per turn) */
-    static void unitSend() throws GameActionException {
+    static MapLocation lastTower;
+
+    /** a unit: report one fact to an ally tower in range (one message per turn) */
+    static void unitReport() throws GameActionException {
+        if (Clock.getBytecodesLeft() < 1200) return;
         RobotInfo[] rs = Mem.robots;
         MapLocation tw = null;
         for (int k = rs.length; --k >= 0; ) {
@@ -50,14 +59,20 @@ public class Comms {
             if (r.team == G.me && r.type.isTowerType() && G.here.distanceSquaredTo(r.location) <= 20) { tw = r.location; break; }
         }
         if (tw == null) return;
-        int msg = 0, slot = -1;
+        if (!tw.equals(lastTower)) {
+            // a different tower: it may not know anything we know
+            for (int s = Mem.nRuin; --s >= 0; ) Mem.sentAt[s] = 0;
+            Mem.symReported = 7;
+            lastTower = tw;
+        }
+        int msg, slot = -1;
         if (Mem.sym != Mem.symReported) msg = symMsg();
         else {
-            int best = -1;
+            int best = -1, bestR = -1;
             for (int s = Mem.nRuin; --s >= 0; ) {
-                if (Mem.info[s] > Mem.sentAt[s]) {
-                    int pr = Mem.owner[s] == 2 ? 3 : (Mem.owner[s] == 0 ? 2 : 1);
-                    if (pr > best) { best = pr; slot = s; }
+                if (Mem.changed[s] > Mem.sentAt[s]) {
+                    int pr = Plan.reportPri(Mem.owner[s], Mem.dirty[s]);
+                    if (pr > best || (pr == best && Mem.changed[s] > bestR)) { best = pr; bestR = Mem.changed[s]; slot = s; }
                 }
             }
             if (slot < 0) return;
@@ -65,7 +80,7 @@ public class Comms {
         }
         if (G.rc.canSendMessage(tw, msg)) {
             G.rc.sendMessage(tw, msg);
-            if (slot >= 0) Mem.sentAt[slot] = Mem.info[slot];
+            if (slot >= 0) Mem.sentAt[slot] = Mem.changed[slot];
             else Mem.symReported = Mem.sym;
         }
     }
@@ -73,7 +88,7 @@ public class Comms {
     static int rot;
 
     /** a tower: hand facts to units in range, one per unit, and broadcast one to other towers */
-    static void towerSend() throws GameActionException {
+    static void towerRelay() throws GameActionException {
         int n = Mem.nRuin;
         if (n == 0) return;
         RobotInfo[] rs = Mem.robots;

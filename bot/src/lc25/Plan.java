@@ -1,0 +1,125 @@
+package lc25;
+
+import battlecode.common.*;
+
+/** Every strategy knob in one place. STYLE picks a preset; a sparring bot is this package with another STYLE
+ *  (tools/mkstyle.sh copies the package and changes the name and STYLE). Everything below is a compile-time
+ *  constant or a pure function of the game state, so the other layers never decide strategy themselves. */
+public class Plan {
+    static final int STYLE = 0;           // 0 normal, 1 rush, 2 pure economy, 3 turtle, 4 economy then push
+    static final boolean RUSH = STYLE == 1, ECO = STYLE == 2, TURTLE = STYLE == 3, LATE = STYLE == 4;
+    static final int PUSH_ROUND = 600;    // STYLE 4 switches from economy to rush here
+
+    static boolean rushNow() { return RUSH || (LATE && G.round >= PUSH_ROUND); }
+    static boolean ecoNow() { return ECO || (LATE && G.round < PUSH_ROUND); }
+
+    // ---------------- jobs ----------------
+    static final int EXPLORE = 0, REFILL = 1, TOWER = 2, SRP = 3, ATTACK = 4, CLEAN = 5, MOP = 6, HUNT = 7,
+            PAINT = 8, REPAINT = 9;
+    static final String[] NAMES = {"explore", "refill", "tower", "srp", "attack", "clean", "mop", "hunt", "paint",
+            "repaint"};
+
+    /** what a job is worth to this unit type before distance and crowding */
+    static int value(int job, UnitType t) {
+        boolean rush = rushNow(), eco = ecoNow();
+        switch (job) {
+            case TOWER: return rush ? 60 : (eco ? 110 : 100);
+            case SRP: return rush ? 0 : (eco ? 90 : 55);
+            case ATTACK:
+                if (eco) return 0;
+                if (t == UnitType.SPLASHER) return rush ? 140 : 90;
+                return rush ? 150 : 70;
+            case CLEAN: return 90;            // enemy paint on a ruin we want (posted by a soldier)
+            case MOP: return 45;              // any enemy paint in sight
+            case HUNT: return TURTLE ? 80 : 60;
+            case PAINT: return t == UnitType.SPLASHER ? 35 : 30;
+            case REPAINT: return 55;          // splasher over enemy paint
+            default: return 0;
+        }
+    }
+
+    static final int SWITCH = 15;         // a new job must beat the current one by this much (hysteresis)
+    static final int DIST_W = 2;          // score lost per tile of Chebyshev distance
+    static final int CROWD = 25;          // per ally of the same type already at the target
+    static final int TURTLE_R = 12;       // turtle: no job farther than this from home
+    static final int SEEK_R = 20;         // how far a unit looks in its memory for ruins and enemy towers
+
+    // timeouts (rounds)
+    static final int TOWER_MAX = 150, TOWER_STALL = 40, TOWER_BLOCK = 120;
+    static final int DIRTY_WAIT = 8, DIRTY_BLOCK = 60;    // enemy paint on the pattern: wait, then post it and leave
+    static final int SRP_MAX = 90, SRP_STALL = 30, SRP_SKIP = 150;
+    static final int CLEAN_MAX = 80, CLEAN_SKIP = 60;
+    static final int EXPLORE_MAX = 60;
+
+    // ---------------- paint ----------------
+    static int refillLo(UnitType t) { return t == UnitType.SOLDIER ? 40 : (t == UnitType.MOPPER ? 25 : 60); }
+    static int refillHi(UnitType t) { return t == UnitType.SOLDIER ? 150 : (t == UnitType.MOPPER ? 80 : 250); }
+    static int towerMinPaint(UnitType t) { return t == UnitType.SOLDIER ? 60 : (t == UnitType.MOPPER ? 40 : 100); }
+
+    /** may this unit start on an enemy tower of type tt (0 paint, 1 money, 2 defense)? */
+    static boolean attackOk(UnitType t, int tt, MapLocation tower) {
+        if (ecoNow() || tt == 2) return false;
+        if (TURTLE && G.home != null && G.cheb(G.home, tower) > TURTLE_R) return false;
+        int hp = G.rc.getHealth(), paint = G.rc.getPaint();
+        if (t == UnitType.SPLASHER) return hp > 90 && paint >= 50;
+        if (t != UnitType.SOLDIER) return false;
+        if (rushNow()) return hp >= 100 && paint >= 30;
+        return hp >= 150 && paint >= 60 && Unit.alliesNear(tower, 25) >= 1;
+    }
+
+    static int retreatHp(UnitType t) { return t == UnitType.SPLASHER ? 60 : (rushNow() ? 50 : 80); }
+
+    /** message priority for a ruin fact: enemy towers and blocked ruins first */
+    static int reportPri(int owner, int dirty) {
+        if (owner == 2 || dirty != 0) return 3;
+        return owner == 0 ? 2 : 1;
+    }
+
+    // ---------------- towers ----------------
+    static boolean threat() { return Mem.nEnemyUnits >= (TURTLE ? 1 : 3); }
+
+    static UnitType spawnType(int spawned, int moppers) {
+        if ((Mem.nEnemyUnits > 0 || Mem.nEnemyPaint >= 4) && moppers * 3 <= spawned) return UnitType.MOPPER;
+        if (spawned < 2) return UnitType.SOLDIER;
+        if (rushNow()) {
+            if (LATE) return spawned % 3 == 2 ? UnitType.SOLDIER : UnitType.SPLASHER;
+            return spawned % 5 == 4 ? UnitType.MOPPER : UnitType.SOLDIER;
+        }
+        if (ecoNow()) return spawned % 6 == 5 ? UnitType.MOPPER : (spawned % 6 == 3 ? UnitType.SPLASHER : UnitType.SOLDIER);
+        if (TURTLE) {
+            switch (spawned % 4) {
+                case 1: return UnitType.MOPPER;
+                case 2: return UnitType.SPLASHER;
+                default: return UnitType.SOLDIER;
+            }
+        }
+        if (G.round < 120) return (spawned % 4 == 3) ? UnitType.MOPPER : UnitType.SOLDIER;
+        switch (spawned % 5) {
+            case 1: case 3: return UnitType.SPLASHER;
+            case 2: return UnitType.MOPPER;
+            default: return UnitType.SOLDIER;
+        }
+    }
+
+    /** chips a tower keeps back so soldiers can finish towers (1000 each) */
+    static int chipReserve(int towerPaint) {
+        if (rushNow() || towerPaint >= 900) return 0;
+        return (G.round > 60 && G.rc.getNumberTowers() < 25) ? 1000 : 0;
+    }
+
+    static final int UPGRADE_CHIPS = ECO ? 4000 : 7000;
+
+    static UnitType towerType(int n, int money, int paintT) {
+        if (threat() && n >= (TURTLE ? 3 : 6)) return UnitType.LEVEL_ONE_DEFENSE_TOWER;
+        if (rushNow()) return paintT <= money ? UnitType.LEVEL_ONE_PAINT_TOWER : UnitType.LEVEL_ONE_MONEY_TOWER;
+        if (n < 4) return UnitType.LEVEL_ONE_MONEY_TOWER;
+        if (ecoNow()) return money < 2 * paintT ? UnitType.LEVEL_ONE_MONEY_TOWER : UnitType.LEVEL_ONE_PAINT_TOWER;
+        return paintT < 2 * money ? UnitType.LEVEL_ONE_PAINT_TOWER : UnitType.LEVEL_ONE_MONEY_TOWER;
+    }
+
+    /** where a new unit is placed: the tile nearest the map center (rush: nearest the enemy's mirror of home) */
+    static MapLocation spawnAim() {
+        if (rushNow() && G.home != null) return Mem.mirror(G.home);
+        return new MapLocation(G.W / 2, G.H / 2);
+    }
+}

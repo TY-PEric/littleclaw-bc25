@@ -1,0 +1,211 @@
+package lc25;
+
+import battlecode.common.*;
+
+/** The one dispatcher for soldiers, splashers and moppers. Each turn: refill if low, drop the current job if it
+ *  ended, list this unit's candidate jobs, score each as Plan.value - distance - crowding, and switch only if the
+ *  best beats the current job by Plan.SWITCH (TOWER, SRP, ATTACK, CLEAN are locked this way; tile jobs are
+ *  re-picked freely because the nearest tile changes as the unit moves). Nothing else may pick a job. */
+public class Jobs {
+    static int job = Plan.EXPLORE;
+    static MapLocation tgt;
+    static int since, lastProgress;
+    static int resumeJob = -1;
+    static MapLocation resumeT;
+    static int[] skipClean = new int[Mem.MAXR];
+
+    // best candidate this turn
+    static int bJob, bScore;
+    static MapLocation bT;
+    static String bWhy;
+
+    static void progress() {
+        lastProgress = G.round;
+    }
+
+    static void set(int j, MapLocation t, String why) {
+        if (j != job || t == null || tgt == null || !t.equals(tgt)) {
+            job = j;
+            tgt = t;
+            since = G.round;
+            lastProgress = G.round;
+        }
+        G.why(Plan.NAMES[j], t, why);
+    }
+
+    static boolean locked(int j) {
+        return j == Plan.TOWER || j == Plan.SRP || j == Plan.ATTACK || j == Plan.CLEAN;
+    }
+
+    static void pick() throws GameActionException {
+        UnitType ty = G.type;
+        int paint = G.rc.getPaint();
+        if (job != Plan.REFILL && paint < Plan.refillLo(ty)) {
+            MapLocation t = Mem.towerFor(Plan.towerMinPaint(ty));
+            if (t != null) {
+                if (locked(job) && job != Plan.ATTACK) { resumeJob = job; resumeT = tgt; }
+                set(Plan.REFILL, t, "paint " + paint);
+                return;
+            }
+        }
+        if (job == Plan.REFILL) {
+            if (paint >= Plan.refillHi(ty)) {
+                if (resumeJob >= 0) {
+                    int j = resumeJob;
+                    resumeJob = -1;
+                    set(j, resumeT, "back after refill");
+                } else set(Plan.EXPLORE, null, "refilled");
+            } else {
+                int s = tgt == null ? -1 : Mem.slotAt(tgt);
+                if (s >= 0 && Mem.owner[s] == 1 && Mem.tpaint[s] >= 30) return;   // keep going to the same tower
+                MapLocation t = Mem.towerFor(30);
+                if (t == null) set(Plan.EXPLORE, null, "no tower with paint");
+                else {
+                    set(Plan.REFILL, t, "other tower");
+                    return;
+                }
+            }
+        }
+        String end = ended();
+        if (end != null) set(Plan.EXPLORE, null, end);
+
+        bJob = -1;
+        bScore = Integer.MIN_VALUE;
+        bT = null;
+        bWhy = null;
+        if (ty == UnitType.SOLDIER) soldierJobs();
+        else if (ty == UnitType.MOPPER) mopperJobs();
+        else splasherJobs();
+
+        if (bJob >= 0) {
+            if (!locked(job) || tgt == null) { set(bJob, bT, bWhy); return; }
+            int cur = Plan.value(job, ty) - Plan.DIST_W * G.cheb(G.here, tgt);
+            if (bScore > cur + Plan.SWITCH) set(bJob, bT, bWhy + " beats " + Plan.NAMES[job]);
+            return;
+        }
+        if (!locked(job) || tgt == null) set(Plan.EXPLORE, exploreTarget(), "nothing better");
+    }
+
+    /** null while the current job can go on, else why it ended (and what we learned) */
+    static String ended() {
+        int r = G.round;
+        switch (job) {
+            case Plan.TOWER: {
+                int s = Mem.slotAt(tgt);
+                if (s < 0 || Mem.owner[s] != 0) return "ruin taken";
+                if (r - since > Plan.TOWER_MAX || r - lastProgress > Plan.TOWER_STALL) {
+                    Mem.blockedUntil[s] = r + Plan.TOWER_BLOCK;
+                    return "tower stuck";
+                }
+                return null;
+            }
+            case Plan.SRP:
+                if (r - since > Plan.SRP_MAX || r - lastProgress > Plan.SRP_STALL) {
+                    Soldier.skipSrp(tgt, Plan.SRP_SKIP);
+                    return "srp stuck";
+                }
+                return null;
+            case Plan.ATTACK: {
+                int s = Mem.slotAt(tgt);
+                if (s < 0 || Mem.owner[s] != 2) return "enemy tower gone";
+                if (G.rc.getHealth() < Plan.retreatHp(G.type)) return "low hp";
+                return null;
+            }
+            case Plan.CLEAN: {
+                int s = Mem.slotAt(tgt);
+                if (s < 0 || Mem.owner[s] != 0 || Mem.dirty[s] == 0) return "ruin clean";
+                if (r - since > Plan.CLEAN_MAX) {
+                    skipClean[s] = r + Plan.CLEAN_SKIP;
+                    return "clean timeout";
+                }
+                return null;
+            }
+            case Plan.MOP: case Plan.REPAINT:
+                return Mem.code(tgt.x, tgt.y) == Mem.ENEMY ? null : "paint gone";
+            case Plan.PAINT:
+                return Mem.code(tgt.x, tgt.y) == Mem.EMPTY ? null : "painted";
+            default:
+                return null;
+        }
+    }
+
+    static void consider(int j, MapLocation t, int crowd, String why) {
+        if (t == null) return;
+        if (Plan.TURTLE && G.home != null && G.cheb(G.home, t) > Plan.TURTLE_R) return;
+        int v = Plan.value(j, G.type);
+        if (v <= 0) return;
+        int s = v - Plan.DIST_W * G.cheb(G.here, t) - Plan.CROWD * crowd;
+        if (s > bScore) { bScore = s; bJob = j; bT = t; bWhy = why; }
+    }
+
+    static void soldierJobs() throws GameActionException {
+        int r = G.round, paint = G.rc.getPaint();
+        MapLocation fr = Mem.nearestFreeRuin;
+        if (fr == null) fr = Mem.knownFree;
+        if (fr != null && G.rc.getNumberTowers() < 25) {
+            int n = Unit.soldiersNear(fr, 8) - (G.here.distanceSquaredTo(fr) <= 8 ? 1 : 0);
+            if (n < 2) consider(Plan.TOWER, fr, n, "free ruin");
+        }
+        if (r > 30 && r != G.spawnRound && G.rc.getMoney() >= 250 && paint >= 100 && (r + G.id) % 3 == 0
+                && Plan.value(Plan.SRP, G.type) > 0 && Clock.getBytecodesLeft() > 9000) {
+            consider(Plan.SRP, Soldier.srpSite(), 0, "srp site");
+        }
+        MapLocation et = Mem.nearestEnemyTower != null ? Mem.nearestEnemyTower.location : Mem.knownEnemy;
+        if (et != null) {
+            int s = Mem.slotAt(et);
+            if (s >= 0 && Plan.attackOk(G.type, Mem.ttype[s], et)) consider(Plan.ATTACK, et, 0, "enemy tower");
+        }
+        consider(Plan.PAINT, Mem.nearestEmpty, 0, "empty tile");
+    }
+
+    static void mopperJobs() throws GameActionException {
+        MapLocation dr = Mem.knownDirty;
+        if (dr != null) consider(Plan.CLEAN, dr, Unit.typeNear(dr, 8, UnitType.MOPPER), "ruin has enemy paint");
+        RobotInfo e = Mem.nearestEnemyUnit;
+        if (e != null && !Nav.inTowerRange(e.location)) consider(Plan.HUNT, e.location, 0, "enemy " + G.tname(e.type));
+        consider(Plan.MOP, Mem.nearestEnemyPaint, 0, "enemy paint");
+    }
+
+    static void splasherJobs() throws GameActionException {
+        MapLocation et = Mem.nearestEnemyTower != null ? Mem.nearestEnemyTower.location : Mem.knownEnemy;
+        if (et != null) {
+            int s = Mem.slotAt(et);
+            if (s >= 0 && Plan.attackOk(G.type, Mem.ttype[s], et)) consider(Plan.ATTACK, et, 0, "enemy tower");
+        }
+        consider(Plan.REPAINT, Mem.nearestEnemyPaint, 0, "enemy paint");
+        consider(Plan.PAINT, Mem.nearestEmpty, 0, "empty");
+    }
+
+    // ---------------- exploring: nearest unseen point of a 5-tile grid ----------------
+    static MapLocation exT;
+    static int exSince;
+
+    static MapLocation exploreTarget() {
+        MapLocation h = G.here;
+        if (exT != null && G.cheb(h, exT) > 2 && Mem.code(exT.x, exT.y) == Mem.UNK && G.round - exSince < Plan.EXPLORE_MAX) return exT;
+        if (exT != null && Clock.getBytecodesLeft() < 4000) return exT;
+        exSince = G.round;
+        if (Plan.rushNow() && G.home != null) {
+            MapLocation m = Mem.mirror(G.home);
+            if (Mem.code(m.x, m.y) == Mem.UNK) { exT = m; return exT; }
+        }
+        // nearest of 12 random unseen points on a 5-tile grid (cheap; a full sweep cost up to 4000 bytecodes)
+        int bx = -1, by = -1, bd = 1 << 30;
+        int hx = h.x, hy = h.y;
+        int gw = (G.W + 2) / 5, gh = (G.H + 2) / 5;
+        MapLocation home = G.home;
+        for (int k = 12; --k >= 0; ) {
+            int cx = 2 + 5 * G.rand(gw), cy = 2 + 5 * G.rand(gh);
+            if (cx >= G.W || cy >= G.H || Mem.code(cx, cy) != Mem.UNK) continue;
+            if (Plan.TURTLE && home != null && G.cheb(home, new MapLocation(cx, cy)) > Plan.TURTLE_R) continue;
+            int ax = cx > hx ? cx - hx : hx - cx, ay = cy > hy ? cy - hy : hy - cy;
+            int d = ax > ay ? ax : ay;
+            if (d < bd) { bd = d; bx = cx; by = cy; }
+        }
+        if (bx >= 0) exT = new MapLocation(bx, by);
+        else if (Plan.TURTLE && home != null) exT = new MapLocation(Math.max(0, Math.min(G.W - 1, home.x + G.rand(13) - 6)),
+                Math.max(0, Math.min(G.H - 1, home.y + G.rand(13) - 6)));
+        else exT = new MapLocation(G.rand(G.W), G.rand(G.H));
+        return exT;
+    }
+}
