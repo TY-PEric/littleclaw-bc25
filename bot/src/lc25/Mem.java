@@ -20,6 +20,7 @@ public class Mem {
     static int[] changed = new int[MAXR];      // round its owner, type or dirty flag last changed
     static int[] sentAt = new int[MAXR];       // newest change already told to the tower we last talked to
     static int[] blockedUntil = new int[MAXR]; // soldiers skip this ruin until then
+    static boolean[] blockDirty = new boolean[MAXR]; // lc25: that block came from leaving it for enemy paint
     static MapLocation ringSite;               // v1.9 supply, step 3: a level-2 ally money tower whose ring is unfinished
     static int ringSeen;                       // round ringSite was last checked
     static int[] noRb = new int[MAXR];         // v1.9 supply: ally tower is no rebuild target until then (level 2+: never)
@@ -45,7 +46,7 @@ public class Mem {
     // lc25da economy: centres of our active resource patterns this unit has seen (set when seen, cleared when a check
     // finds one gone), so a new pattern off the 4-grid never repaints tiles of an active one at a clashing offset
     static long[] bbC;
-    // lc25: our marks as bit rows (secondary / primary), kept in step with tile[] by the scan, so a pattern site is
+    // lc25db: our marks as bit rows (secondary / primary), kept in step with tile[] by the scan, so a pattern site is
     // checked against other patterns' marks in 5 rows (lc25da: 40 of the 48 patterns our own units broke were marked
     // over by a new pattern at a clashing offset, and passing soldiers painted the tiles to the new marks)
     static long[] bbMS, bbMP;
@@ -263,6 +264,9 @@ public class Mem {
 
     static void setDirty(int s, int d, int rnd) {
         if (s < 0 || dirty[s] == d) return;
+        // lc25: a ruin left for enemy paint is free again the moment it is seen or heard clean (an event; the block
+        // was 20 rounds, DIRTY_BLOCK)
+        if (d == 0 && blockDirty[s]) { blockDirty[s] = false; blockedUntil[s] = 0; }
         dirty[s] = d;
         changed[s] = rnd;
         if (rnd > info[s]) info[s] = rnd;
@@ -337,11 +341,15 @@ public class Mem {
             if (G.type.isTowerType() && l.equals(h)) occupied = true;
             if (!occupied) {
                 int s = slotOf(l);
-                setRuin(s, 0, 0, 0, rnd);
                 // v1.12 towers: what I know of its 5x5 says whether it is still dirty (the flag used to clear only when
                 // a mopper finished there, and nobody else went back to look)
+                // lc25: the round is refreshed only when the dirty flag was judged this turn (all 25 tiles read), or
+                // the ruin was a tower or unknown before. Refreshing it on every sight made a mopper's newer "clean"
+                // report look older than the soldier's stale flag, which then went on to the towers with a fresh round
+                // (defensetower (17,46): clean from r23, no soldier took it before r211)
                 if (s >= 0) {
                     int e = enemyIn5(l);
+                    if (e >= 0 || owner[s] != 0 || info[s] <= 1) setRuin(s, 0, 0, 0, rnd);
                     if (e > 0) setDirty(s, 1, rnd);
                     else if (e == 0) setDirty(s, 0, rnd);
                 }
@@ -594,7 +602,7 @@ public class Mem {
         return m.distanceSquaredTo(home) <= m.distanceSquaredTo(mh);
     }
 
-    /** lc25: our free ruins already marked, by type. A soldier marks a ruin when it starts on it, often 40-80 rounds
+    /** lc25db: our free ruins already marked, by type. A soldier marks a ruin when it starts on it, often 40-80 rounds
      *  before the tower stands (lc25da: towers 6-8 were marked with 2-5 towers standing, so the type rule saw a low
      *  count and gave money towers). The mark 1 left of the ruin is secondary only for a defense tower, the one 2 left
      *  and 2 up only for a paint tower (GameConstants tower patterns). */

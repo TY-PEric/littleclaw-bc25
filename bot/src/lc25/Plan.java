@@ -151,6 +151,9 @@ public class Plan {
     /** v1.10 opening module: a soldier takes the nearest free ruin (within this many steps) that no soldier of ours it
      *  can see is closer to; we had 3-4 soldiers painting each tower, Kragle and the champion 1-2 */
     static final int SPREAD_R = 30;
+    /** lc25: a ruin we already marked counts as this many steps nearer when a soldier picks its free ruin (r100, our
+     *  half: 0.83 ruins a game had our paint and nobody on them) */
+    static final int STARTED_NEARER = 6;
 
     /** chips a tower keeps back so soldiers can finish towers (1000 each) */
     static int chipReserve(int towerPaint) {
@@ -259,13 +262,13 @@ public class Plan {
         return expPat;
     }
 
-    /** lc25: our paint towers as this unit knows them, recounted every 8 rounds */
+    /** lc25db: our paint towers as this unit knows them, recounted every 8 rounds */
     static int ptRound = -100, ptCount;
     static int paintTowers() {
         if (G.round - ptRound >= 8) { ptRound = G.round; ptCount = Mem.countTowers(1, 0); }
         return ptCount;
     }
-    /** lc25: patterns off the 4-grid cost repaints and pay 3 a round per paint tower: only with this many */
+    /** lc25db: patterns off the 4-grid cost repaints and pay 3 a round per paint tower: only with this many */
     static final int SRP_FREE_PAINT_TOWERS = 3;
 
     /** where a new unit is placed: the tile nearest the map center (rush: nearest the enemy's mirror of home) */

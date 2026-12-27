@@ -68,7 +68,8 @@ public class Jobs {
             set(Plan.EXPLORE, null, "no way");
             tgt = null;
         }
-        if (job != Plan.REFILL && paint < Plan.refillLo(ty)) {
+        if (job != Plan.REFILL && paint < Plan.refillLo(ty) && !(ty == UnitType.SOLDIER && (job == Plan.TOWER || job == Plan.SRP)
+                && paint > 0 && Soldier.canFinish(job, tgt, paint))) {
             MapLocation t = Mem.towerFor(Plan.towerMinPaint(ty), ty.paintCapacity - paint);
             if (t != null) {
                 if (locked(job) && job != Plan.ATTACK) { resumeJob = job; resumeT = tgt; }
@@ -150,6 +151,7 @@ public class Jobs {
                 if (s < 0 || Mem.owner[s] != 0) return "ruin taken";
                 if (r - since > Plan.TOWER_MAX || r - lastProgress > Plan.TOWER_STALL) {
                     Mem.blockedUntil[s] = r + Plan.TOWER_BLOCK;
+                    Mem.blockDirty[s] = false;
                     return "tower stuck";
                 }
                 return null;
@@ -224,8 +226,8 @@ public class Jobs {
         if (r > 30 && !lean && r != G.spawnRound && paint >= Plan.SRP_MIN_PAINT && (r + G.id) % 2 == 1
                 && Plan.value(Plan.SRP, G.type) > 0 && Clock.getBytecodesLeft() > 8000) {   // v1.13: search is ~2900 now (9000 blocked 31% of tries)
             // lc25da: off the 4-grid too once no empty tile is in sight (Soldier.srpSite)
-            // lc25: and once we have SRP_FREE_PAINT_TOWERS paint towers
-            // lc25: a site off the grid weighs as one soldier's crowding less (repaints; tower jobs first)
+            // lc25db: and once we have SRP_FREE_PAINT_TOWERS paint towers
+            // lc25db: a site off the grid weighs as one soldier's crowding less (repaints; tower jobs first)
             MapLocation ss = Soldier.srpSite(Mem.nearestEmpty == null && Plan.paintTowers() >= Plan.SRP_FREE_PAINT_TOWERS);
             if (ss != null) consider(Plan.SRP, ss, (ss.x & 3) == 2 && (ss.y & 3) == 2 ? 0 : 1, "srp site");
         }
@@ -250,20 +252,31 @@ public class Jobs {
     static MapLocation freeRuinFor() {
         MapLocation h = G.here, best = null;
         RobotInfo[] rs = Mem.robots;
-        int rnd = G.round, bd = Plan.SPREAD_R + 1;
+        int rnd = G.round, bd = Plan.SPREAD_R + 1, w = G.W;
+        int[] t = Mem.tile;
+        // lc25: after the opening window only a soldier at the ruin (within 2) has it. In rounds 61-150 a third of the
+        // idle turns that had a free ruin in reach left it to a nearer teammate who was refilling, exploring, painting
+        // empty tiles or on another tower (lc25dc against the champion, 146 of 451)
+        boolean open = Plan.lean();
         for (int s = Mem.nRuin; --s >= 0; ) {
             if (Mem.owner[s] != 0 || Mem.info[s] == 0 || Mem.blockedUntil[s] > rnd || Mem.dirty[s] != 0) continue;
             MapLocation l = Mem.ruin[s];
             int d = G.cheb(h, l);
-            if (d >= bd || (Mem.net > 0 && Nav.inTowerRange(l))) continue;
+            if (d > Plan.SPREAD_R) continue;
+            // lc25: a ruin we already marked (started) counts as STARTED_NEARER steps nearer; the mark left of the
+            // ruin is there for every tower pattern
+            int e = d;
+            if (l.x > 0 && ((t[l.y * w + l.x - 1] >> 3) & 3) != 0) e -= Plan.STARTED_NEARER;
+            if (e >= bd || (Mem.net > 0 && Nav.inTowerRange(l))) continue;
             boolean taken = false;
             for (int k = rs.length; --k >= 0; ) {
                 RobotInfo o = rs[k];
                 if (o.team != G.me || o.type != UnitType.SOLDIER) continue;
-                int e = G.cheb(o.location, l);
-                if (e < d || (e == d && o.ID < G.id)) { taken = true; break; }
+                int oe = G.cheb(o.location, l);
+                if (!open && oe > 2) continue;
+                if (oe < d || (oe == d && o.ID < G.id)) { taken = true; break; }
             }
-            if (!taken) { bd = d; best = l; }
+            if (!taken) { bd = e; best = l; }
         }
         return best;
     }

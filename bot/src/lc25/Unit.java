@@ -84,6 +84,34 @@ public class Unit {
         return true;
     }
 
+    /** lc25dc supply: a unit next to a tower of ours that holds more than a soldier's worth of paint takes the surplus,
+     *  up to full (an action). lc25db: 9 times a game (r1-200) a soldier under 120 paint passed within 2 of a tower
+     *  holding 100+, and half of those walked back 4+ steps to refill within 40 rounds. The tower keeps TOPUP_KEEP for
+     *  the next soldier. */
+    static final int TOPUP_KEEP = 200, TOPUP_MIN = 30;
+
+    static void topUp() throws GameActionException {
+        if (!G.rc.isActionReady()) return;
+        int paint = G.rc.getPaint(), cap = G.type.paintCapacity;
+        if (paint >= Plan.refillHi(G.type)) return;
+        MapLocation h = G.rc.getLocation();
+        RobotInfo[] rs = Mem.robots;
+        if (rs == null) return;
+        for (int k = rs.length; --k >= 0; ) {
+            RobotInfo r = rs[k];
+            if (r.team != G.me || !r.type.isTowerType() || h.distanceSquaredTo(r.location) > 2) continue;
+            RobotInfo tw = G.rc.senseRobotAtLocation(r.location);
+            if (tw == null || tw.team != G.me) continue;
+            int amt = Math.min(cap - paint, tw.paintAmount - TOPUP_KEEP);
+            if (amt < TOPUP_MIN || !G.rc.canTransferPaint(tw.location, -amt)) continue;
+            G.rc.transferPaint(tw.location, -amt);
+            int s = Mem.slotAt(tw.location);
+            if (s >= 0) Mem.tpaint[s] = tw.paintAmount - amt;
+            G.trig[6]++;
+            return;
+        }
+    }
+
     static int[] sax = new int[16], say = new int[16];
 
     /** lc25ca: a unit that would stand still this turn picks the best of here and the 8 tiles around it: its work at

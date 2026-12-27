@@ -16,6 +16,8 @@ public class Soldier {
         // combined test: a new soldier's first turn ran over the limit 55-62% of the time with the economy module
         // (lc25ad 14%); the rest of the turn then ran a round later on stale sensing. Skip the job instead.
         if (G.round == G.spawnRound && Clock.getBytecodesLeft() < 3800) { G.why("wait", null, "spawn turn short of bytecodes"); return; }
+        // lc25dc supply: low on paint next to a tower with paint to spare: take it before working
+        if (Jobs.job != Plan.REFILL && G.rc.getPaint() < 60) Unit.topUp();
         MapLocation t = Jobs.tgt;
         switch (Jobs.job) {
             case Plan.REFILL:
@@ -39,6 +41,7 @@ public class Soldier {
                 if (Clock.getBytecodesLeft() > 2500) Micro.paintAny();
                 break;
         }
+        if (Jobs.job != Plan.REFILL && Clock.getBytecodesLeft() > 1500) Unit.topUp();
         G.prof();
         Comms.unitReport();
     }
@@ -192,6 +195,26 @@ public class Soldier {
         return false;
     }
 
+    /** lc25dc supply: tiles still to paint at the pattern this soldier works on (999: it cannot finish alone) */
+    static MapLocation leftAt;
+    static int leftN, leftRound = -100;
+
+    static void noteLeft(MapLocation c, int n) {
+        leftAt = c;
+        leftN = n;
+        leftRound = G.round;
+    }
+
+    /** lc25dc supply: the paint in hand finishes the pattern (tiles still wrong x 5, and a reserve to walk on: a tower
+     *  stands next to me with 500 once done, a resource pattern does not). lc25db left 2.7 tower patterns a game
+     *  (r1-200) that the soldier's paint could finish; those towers stood 27 rounds after the refill trip began. */
+    static boolean canFinish(int job, MapLocation t, int paint) {
+        if (t == null || leftAt == null || G.round - leftRound > 2 || !t.equals(leftAt)) return false;
+        if (paint < 5 * leftN + (job == Plan.SRP ? 20 : 10)) return false;
+        G.trig[7]++;
+        return true;
+    }
+
     /** are the 24 marks around the ruin exactly one tower type's pattern? */
     static boolean towerMarks() {
         if (pMarked < 24) return false;
@@ -212,7 +235,7 @@ public class Soldier {
         // lc25be: the pathing went round with both hands (an event): give up now, without waiting for the timer
         boolean noWay = Nav.unreachable && Nav.dest != null && G.cheb(Nav.dest, ru) <= 2;
         if (!noWay && G.round - reachR <= Plan.REACH_STALL + G.cheb(G.here, ru) / 2) return false;   // lc25bd: by distance
-        if (s >= 0) Mem.blockedUntil[s] = G.round + Plan.TOWER_BLOCK;
+        if (s >= 0) { Mem.blockedUntil[s] = G.round + Plan.TOWER_BLOCK; Mem.blockDirty[s] = false; }
         G.trig[1]++;
         Jobs.set(Plan.EXPLORE, null, "ruin out of reach");
         return true;
@@ -245,6 +268,7 @@ public class Soldier {
         }
         if (pMismatch > 0) {
             paintNext();
+            noteLeft(ru, pEnemy == 0 ? pMismatch : 999);
             G.why("tower", ru, "paint " + pMismatch + " left" + (pEnemy > 0 ? ", enemy " + pEnemy : ""));
             return;
         }
@@ -252,7 +276,7 @@ public class Soldier {
             if (G.round - Jobs.lastProgress > Plan.DIRTY_WAIT) {
                 // post it for moppers and leave
                 Mem.setDirty(s, 1, G.round);
-                if (s >= 0) Mem.blockedUntil[s] = G.round + Plan.DIRTY_BLOCK;
+                if (s >= 0) { Mem.blockedUntil[s] = G.round + Plan.DIRTY_BLOCK; Mem.blockDirty[s] = true; }
                 Jobs.set(Plan.EXPLORE, null, "ruin blocked by enemy paint, posted");
                 return;
             }
@@ -275,6 +299,7 @@ public class Soldier {
         }
         if (G.rc.getMoney() < 1000) {
             Jobs.progress();
+            noteLeft(ru, 0);   // lc25: a finished pattern needs no paint, only chips: no refill trip from here
             G.why("tower", ru, "wait chips " + G.rc.getMoney());
             if (G.here.distanceSquaredTo(ru) <= 2) Unit.settle(ru, 2);   // lc25ca: completing needs r2 2
         }
@@ -338,7 +363,7 @@ public class Soldier {
     // 31.0 -> 25.9. Sites stay on the grid, 5+ from every ruin (rings whole), best = steps + tiles still wrong.
     static int[] nearRuins = new int[16];      // ruin slots near me that keep their zone
     static int nNearRuins;
-    static int[] nearOwn = new int[16];        // lc25: our towers near me (an off-grid pattern keeps off their 5x5)
+    static int[] nearOwn = new int[16];        // lc25db: our towers near me (an off-grid pattern keeps off their 5x5)
     static int nNearOwn;
     static int[] SRP_ROW;                       // [dy+2]: bit dx+2 set = secondary colour
     static final int[] POP5 = {0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4, 1, 2, 2, 3, 2, 3, 3, 4, 2, 3, 3, 4, 3, 4, 4, 5};
@@ -454,12 +479,12 @@ public class Soldier {
         if (score >= srpBestScore) return;
         MapLocation c = new MapLocation(cx, cy);
         for (int s = nNearRuins; --s >= 0; ) if (G.cheb(Mem.ruin[nearRuins[s]], c) <= 4) return;
-        // lc25: off the grid, our towers' 5x5 stay whole too: over a ring the pattern needs 25 paint of marks first,
+        // lc25db: off the grid, our towers' 5x5 stay whole too: over a ring the pattern needs 25 paint of marks first,
         // and units with older marks in memory paint the ring back (lc25da: 17-23% of off-grid patterns broken by our
         // own units within 50 rounds)
         if (off) for (int s = nNearOwn; --s >= 0; ) if (G.cheb(Mem.ruin[nearOwn[s]], c) <= 4) return;
         if (srpSkip[cy * G.W + cx] > G.round) return;
-        // lc25: marks of another pattern in the 5x5 that disagree with this one; on the grid the marks of a tower
+        // lc25db: marks of another pattern in the 5x5 that disagree with this one; on the grid the marks of a tower
         // ring of ours may be marked over (buildSrp tells them apart), off the grid nothing
         if (markClash(cx, cy) && (off || !nearOwnRing(c))) return;
         if (!frontOk(c)) return;
@@ -473,7 +498,7 @@ public class Soldier {
         srpBest = c;
     }
 
-    /** lc25: a remembered mark in the 5x5 around (cx, cy) disagrees with the resource pattern there */
+    /** lc25db: a remembered mark in the 5x5 around (cx, cy) disagrees with the resource pattern there */
     static boolean markClash(int cx, int cy) {
         long[] ms = Mem.bbMS, mp = Mem.bbMP;
         int[] row = SRP_ROW;
@@ -490,7 +515,7 @@ public class Soldier {
         return false;
     }
 
-    /** lc25: before the first paint or mark at a site, every tile of ours in sight at a clashing offset that has a
+    /** lc25db: before the first paint or mark at a site, every tile of ours in sight at a clashing offset that has a
      *  centre's colour is sensed for an active centre: the scan reads centres only on some turns, so a pattern done a
      *  round ago or one this unit never stood next to is in no memory (lc25da BatSignal: a pattern done in round 90
      *  was marked over in round 91 at one tile's offset). About 1500 bytecodes once a site. */
@@ -517,7 +542,7 @@ public class Soldier {
         return true;
     }
 
-    /** lc25: tile (x, y) lies in the 5x5 of an active pattern of ours this unit has seen */
+    /** lc25db: tile (x, y) lies in the 5x5 of an active pattern of ours this unit has seen */
     static boolean inActiveSrp(int x, int y) {
         long[] bc = Mem.bbC;
         int y0 = y - 2, y1 = y + 2;
@@ -599,7 +624,7 @@ public class Soldier {
         boolean nextSec = false;
         int bd = 1 << 30, wrong = 0, enemy = 0, unk = 0, marked = 0;
         boolean clash = false, foreign = false;
-        // lc25: our towers whose 5x5 overlaps the site: their ring marks may be marked over, any other mark that
+        // lc25db: our towers whose 5x5 overlaps the site: their ring marks may be marked over, any other mark that
         // disagrees belongs to another pattern (lc25da marked over those too)
         MapLocation o1 = null, o2 = null;
         for (int s = Mem.nRuin; --s >= 0; ) {
@@ -633,7 +658,7 @@ public class Soldier {
         if (enemy > 0) { skipSrp(c, 100); Jobs.set(Plan.EXPLORE, null, "srp has enemy paint"); return; }
         if (foreign) { skipSrp(c, Plan.SRP_SKIP); Jobs.set(Plan.EXPLORE, null, "srp marks of another pattern"); return; }
         // lc25da: repainting must not break an active pattern of ours that shares tiles at a clashing offset (one
-        // seen since the site was picked); lc25: sensed once a site, and before marks too
+        // seen since the site was picked); lc25db: sensed once a site, and before marks too
         if ((wrong > 0 || clash) && (!srpSafe(c) || clashes(c))) { skipSrp(c, Plan.SRP_SKIP); Jobs.set(Plan.EXPLORE, null, "srp clashes with a pattern"); return; }
         if (!clash && marked < 25) {
             // v1.13b: over one of our towers' 5x5 the unmarked ring tiles get painted back by ring repair and the home
@@ -658,6 +683,7 @@ public class Soldier {
                 Mem.setCode(next, nextSec ? Mem.ALLY_S : Mem.ALLY_P);
                 Jobs.progress();
             }
+            noteLeft(c, wrong);
             G.why("srp", c, "paint " + wrong + " left");
             return;
         }

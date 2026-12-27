@@ -429,7 +429,7 @@ public class Micro {
                 if (mk != 0) {
                     int want = mk == 2 ? Mem.ALLY_S : Mem.ALLY_P;
                     if (code == want || code == Mem.ENEMY || code == Mem.UNK) continue;
-                    // lc25: a mark (often an old one in memory) against our paint inside an active pattern of ours:
+                    // lc25db: a mark (often an old one in memory) against our paint inside an active pattern of ours:
                     // leave it (lc25da: most patterns our own units broke were repainted here by passing soldiers)
                     if (code != Mem.EMPTY && Soldier.inActiveSrp(x, y)) continue;
                     s = d;
@@ -467,7 +467,7 @@ public class Micro {
             }
         }
         if (best != null && G.rc.canAttack(best)) {
-            // lc25: memory of a tile outside this turn's small scan can be a turn old: look again before painting
+            // lc25db: memory of a tile outside this turn's small scan can be a turn old: look again before painting
             // (lc25da: 4 new patterns had a tile repainted by a soldier that still thought it empty or unmarked)
             if (h.distanceSquaredTo(best) > Mem.scanR2 || Mem.scanRound != G.round) {
                 MapInfo mi = G.rc.senseMapInfo(best);
