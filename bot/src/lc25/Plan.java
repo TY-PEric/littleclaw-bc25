@@ -69,7 +69,7 @@ public class Plan {
     static final int RING_MAX = 40, RING_CHIPS = 2000, RING_PAINT = 60, RING_ROUND = 60;
 
     // ---------------- paint ----------------
-    // lc25 health check 3: paint lost to standing. At the end of every turn the engine takes 1 paint for each ally
+    // lc25dq health check 3: paint lost to standing. At the end of every turn the engine takes 1 paint for each ally
     // within r2 2 (2 on enemy paint; towers count). Over r1-600 against the champion our units lost 4639 paint a game
     // that way (0.62 a unit-turn, the champion 0.39), 869 of it next to our own towers (champion 404); they stood still
     // 38% of their turns (champion 18%), and 42 turns a game ended at 0 paint next to our own tower (champion 1).

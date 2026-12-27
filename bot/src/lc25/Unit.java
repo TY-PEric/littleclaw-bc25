@@ -63,7 +63,7 @@ public class Unit {
     /** walk to ally tower t and take paint; returns false if t turned out unusable */
     static boolean refill(MapLocation t) throws GameActionException {
         if (t == null) return false;
-        // lc25: a tower in sight with too little for a trip: wait within r2 8 of it where no ally touches me, and step
+        // lc25dq: a tower in sight with too little for a trip: wait within r2 8 of it where no ally touches me, and step
         // next to it once it holds enough (lc25dp: units queued next to dry towers, each turn the tower and the other
         // waiters cost 1 paint apiece; 42 turns a game ended at 0 paint next to our own tower). A dry tower that can
         // blow itself up and rebuild still wants someone next to it (Jobs: wait rebuild).
@@ -137,11 +137,14 @@ public class Unit {
      *  of every turn, two on enemy paint), our paint under it (neutral costs 1, enemy 2, moppers twice), no known
      *  enemy tower range. Moves only if strictly better. Against the champion our units ended a turn next to 0.53
      *  allies and lost 0.58 paint a turn to it; the champion's 0.25 and 0.26. About 500-1500 bytecodes. */
-    /** lc25 health check 3: a unit that has not moved this turn steps to the neighbour that loses the least paint at the
+    /** lc25dq health check 3: a unit that has not moved this turn steps to the neighbour that loses the least paint at the
      *  end of the turn (allies within r2 2, towers too; paint under it), no farther from its job's target than now. The
      *  refill wait places itself (refill). Not below 3% paint: a step there slows the next one (cooldown +98%). */
     static void standOff() throws GameActionException {
-        if (Jobs.job == Plan.REFILL || !G.rc.isMovementReady() || Clock.getBytecodesLeft() < 3000) return;
+        // lc25: units on the way to refill too (368 refill turns a game stood next to an ally), not next to the tower
+        // they take paint from
+        if ((Jobs.job == Plan.REFILL && (Jobs.tgt == null || G.here.distanceSquaredTo(Jobs.tgt) <= 2))
+                || !G.rc.isMovementReady() || Clock.getBytecodesLeft() < 3000) return;
         if (G.rc.getPaint() * 100 < 3 * G.type.paintCapacity) return;
         MapLocation w = Jobs.tgt;
         if (G.type == UnitType.MOPPER && Jobs.job == Plan.CLEAN && Mopper.work != null) w = Mopper.work;

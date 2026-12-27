@@ -55,7 +55,10 @@ public class Splasher {
                 break;
             }
         }
-        Unit.standOff();   // lc25 health check 3
+        // lc25: next to a tower with paint to spare, fill up with an action not spent on a splash (the champion's
+        // splashers draw 23.7 times a game, 12.4 of them a step or two off their way; ours 7.6)
+        if (Jobs.job != Plan.REFILL && Clock.getBytecodesLeft() > 1500) Unit.topUp();
+        Unit.standOff();   // lc25dq health check 3
         G.prof();
         Comms.unitReport();
     }

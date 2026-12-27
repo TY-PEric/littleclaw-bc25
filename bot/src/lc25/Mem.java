@@ -441,7 +441,7 @@ public class Mem {
         return best;
     }
 
-    /** lc25: the nearest paint tower of ours (Chebyshev), whatever paint memory says it has: it makes paint every round */
+    /** lc25dq: the nearest paint tower of ours (Chebyshev), whatever paint memory says it has: it makes paint every round */
     static MapLocation nearestPaintTower() {
         MapLocation h = G.here, best = null;
         int bd = 99999;

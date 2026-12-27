@@ -72,7 +72,7 @@ public class Jobs {
                 && paint > 0 && Soldier.canFinish(job, tgt, paint))) {
             MapLocation t = Mem.towerFor(Plan.towerMinPaint(ty), ty.paintCapacity - paint);
             String why = "paint " + paint;
-            // lc25: too little paint to work and no tower known to hold any: wait at the nearest paint tower
+            // lc25dq: too little paint to work and no tower known to hold any: wait at the nearest paint tower
             if (t == null && paint < Plan.actMin(ty)) { t = Mem.nearestPaintTower(); why = "wait for paint " + paint; }
             if (t != null) {
                 if (locked(job) && job != Plan.ATTACK) { resumeJob = job; resumeT = tgt; }
@@ -116,7 +116,7 @@ public class Jobs {
                     set(Plan.EXPLORE, null, "tower dry");
                 } else {
                     MapLocation t = Mem.towerFor(30, ty.paintCapacity - paint);
-                    // lc25: with too little paint to work, going back to work only stands at a job it cannot do:
+                    // lc25dq: with too little paint to work, going back to work only stands at a job it cannot do:
                     // wait (off the tower, Unit.refill) at the nearest paint tower, which fills by itself
                     if (t == null && paint < Plan.actMin(ty)) {
                         MapLocation pt = Mem.nearestPaintTower();
