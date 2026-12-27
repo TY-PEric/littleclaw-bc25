@@ -8,6 +8,10 @@ public class G {
     static RobotController rc;
     static Team me, opp;
     static int W, H, round, id, spawnRound;
+    // v1.13 expansion: the shared seen-cell map, exploring headings and scouts only on maps of at least 2400 tiles.
+    // On 24 champion maps they gave the big maps more towers and paint (Leaf 19 -> 26%, giver 27 -> 36% at round 200)
+    // and cost the small ones (Castle 46 -> 29%, Terminal 51 -> 33%), where every ruin is seen early anyway.
+    static boolean BIG;
     static MapLocation here;
     static UnitType type;
     static MapLocation home;          // ally tower nearest to where I was born
@@ -29,6 +33,7 @@ public class G {
         opp = me.opponent();
         W = r.getMapWidth();
         H = r.getMapHeight();
+        BIG = W * H >= 2400;
         id = r.getID();
         spawnRound = r.getRoundNum();
         seed = id * 48271 + 11;

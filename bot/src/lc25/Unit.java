@@ -33,6 +33,7 @@ public class Unit {
             if (G.home == null) G.home = G.here;
         }
         Comms.read();
+        if (G.BIG && G.round != G.spawnRound) Mem.markCells();   // v1.13 expansion
         Mem.mirrorRuins();   // v1.12 towers
         Mem.ruinPass(G.type == UnitType.MOPPER ? Plan.CLEAN_SEEK_R : Plan.SEEK_R, G.type == UnitType.MOPPER ? Jobs.skipClean : null);
         completeAdjacent();

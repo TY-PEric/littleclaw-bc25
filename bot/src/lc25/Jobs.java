@@ -195,6 +195,7 @@ public class Jobs {
             if (s >= 0 && Plan.attackOk(G.type, Mem.ttype[s], et)) consider(Plan.ATTACK, et, 0, "enemy tower");
         }
         if (!lean) consider(Plan.PAINT, Mem.nearestEmpty, 0, "empty tile");   // v1.10 opening: explore for ruins instead
+        if (G.BIG && !lean && G.id % 3 == 0) consider(Plan.SCOUT, Mem.scoutCell(true), 0, "unseen cell");
         // v1.9 supply, step 3: chips piling up and the level-two money tower at home has no ring: paint it, so the tower
         // can blow itself up and come back with 500 paint whenever we have 2000 chips (it has no paint income)
         if (r > Plan.RING_ROUND && paint >= Plan.RING_PAINT && G.rc.getMoney() >= Plan.RING_CHIPS) {
@@ -260,18 +261,44 @@ public class Jobs {
             MapLocation m = Mem.mirror(G.home);
             if (Mem.code(m.x, m.y) == Mem.UNK) { exT = m; return exT; }
         }
+        // v1.13 expansion: after the opening, the nearest cell no unit of ours has seen (shared through towers); the
+        // opening keeps its own search (the team knows little that early and the opening is the tightest on bytecodes)
+        if (G.BIG && !Plan.lean()) {
+            MapLocation sc = Mem.scoutCell(false);
+            if (sc != null) { exT = sc; return exT; }
+        }
         // nearest of 12 random unseen points on a 5-tile grid (cheap; a full sweep cost up to 4000 bytecodes)
         int bx = -1, by = -1, bd = 1 << 30;
         int hx = h.x, hy = h.y;
         int gw = (G.W + 2) / 5, gh = (G.H + 2) / 5;
         MapLocation home = G.home;
-        for (int k = 12; --k >= 0; ) {
-            int cx = 2 + 5 * G.rand(gw), cy = 2 + 5 * G.rand(gh);
-            if (cx >= G.W || cy >= G.H || Mem.code(cx, cy) != Mem.UNK) continue;
-            if (Plan.TURTLE && home != null && G.cheb(home, new MapLocation(cx, cy)) > Plan.TURTLE_R) continue;
-            int ax = cx > hx ? cx - hx : hx - cx, ay = cy > hy ? cy - hy : hy - cy;
-            int d = ax > ay ? ax : ay;
-            if (d < bd) { bd = d; bx = cx; by = cy; }
+        if (!G.BIG) {
+            for (int k = 12; --k >= 0; ) {
+                int cx = 2 + 5 * G.rand(gw), cy = 2 + 5 * G.rand(gh);
+                if (cx >= G.W || cy >= G.H || Mem.code(cx, cy) != Mem.UNK) continue;
+                if (Plan.TURTLE && home != null && G.cheb(home, new MapLocation(cx, cy)) > Plan.TURTLE_R) continue;
+                int ax = cx > hx ? cx - hx : hx - cx, ay = cy > hy ? cy - hy : hy - cy;
+                int d = ax > ay ? ax : ay;
+                if (d < bd) { bd = d; bx = cx; by = cy; }
+            }
+        } else {
+            // nearest of 12 random unseen points on a 5-tile grid (cheap; a full sweep cost up to 4000 bytecodes).
+            // v1.13 expansion: unseen by me and by the team as far as I know, ahead of my heading, on my side first
+            int bpen = 0;
+            MapLocation mh = home != null ? Mem.mirror(home) : null;
+            for (int k = 12; --k >= 0; ) {
+                int cx = 2 + 5 * G.rand(gw), cy = 2 + 5 * G.rand(gh);
+                if (cx >= G.W || cy >= G.H || Mem.code(cx, cy) != Mem.UNK) continue;
+                if (Mem.cellIsSeen((cy / 5) * Mem.CW + cx / 5)) continue;
+                if (Plan.TURTLE && home != null && G.cheb(home, new MapLocation(cx, cy)) > Plan.TURTLE_R) continue;
+                int ax = cx > hx ? cx - hx : hx - cx, ay = cy > hy ? cy - hy : hy - cy;
+                int d = ax > ay ? ax : ay;
+                int hp = Mem.offHeading(cx - hx, cy - hy), pen = hp;
+                if (home != null && (cx - home.x) * (cx - home.x) + (cy - home.y) * (cy - home.y)
+                        > (cx - mh.x) * (cx - mh.x) + (cy - mh.y) * (cy - mh.y)) pen += 10;
+                if (d + pen < bd) { bd = d + pen; bx = cx; by = cy; bpen = hp; }
+            }
+            if (bx >= 0) Mem.turnIfNeeded(bpen, bx - hx, by - hy);
         }
         if (bx >= 0) exT = new MapLocation(bx, by);
         else if (Plan.TURTLE && home != null) exT = new MapLocation(Math.max(0, Math.min(G.W - 1, home.x + G.rand(13) - 6)),

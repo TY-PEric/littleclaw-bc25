@@ -20,7 +20,10 @@ public class Tower {
     static void turn() throws GameActionException {
         G.role = "TWR";
         if (G.home == null) G.home = G.here;
-        if ((G.round + G.id) % 4 == 0) Mem.scan(-1);
+        if ((G.round + G.id) % 4 == 0) {
+            Mem.scan(-1);
+            if (G.BIG) Mem.markCells();   // v1.13 expansion: what the tower itself sees
+        }
         Mem.senseUnits();
         Comms.read();
         Mem.mirrorRuins();   // v1.12 towers

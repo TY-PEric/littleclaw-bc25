@@ -9,7 +9,11 @@ import battlecode.common.*;
  *  so facts travel between towers that cannot hear each other. Towers pass facts to units in range and
  *  broadcast one fact a turn to other towers. */
 public class Comms {
-    static final int RUIN = 1, SYM = 2;
+    static final int RUIN = 1, SYM = 2, CELLS = 3;   // v1.13 expansion: CELLS = [type 4][word 4][24 cell bits]
+
+    static int cellMsg(int w) {
+        return (CELLS << 28) | (w << 24) | Mem.cellSeen[w];
+    }
 
     static int ruinMsg(int s) {
         MapLocation l = Mem.ruin[s];
@@ -49,6 +53,13 @@ public class Comms {
                 Mem.setDirty(s, ow == 0 ? (v >>> 4) & 1 : 0, rnd);
                 Mem.sentAt[s] = Mem.changed[s]; // heard it from a tower: no need to tell that tower back
             }
+        } else if (t == CELLS) {
+            int w = (v >>> 24) & 15;
+            if (w < Mem.NW) {
+                int b = v & 0xFFFFFF;
+                Mem.cellSeen[w] |= b;
+                Mem.cellSent[w] |= b;
+            }
         } else if (t == SYM) {
             int m = Mem.sym & v & 7;
             if (m != 0) Mem.sym = m;
@@ -71,11 +82,21 @@ public class Comms {
         if (!tw.equals(lastTower)) {
             // a different tower: it may not know anything we know
             for (int s = Mem.nRuin; --s >= 0; ) Mem.sentAt[s] = 0;
+            for (int w = Mem.NW; --w >= 0; ) Mem.cellSent[w] = 0;
             Mem.symReported = 7;
             lastTower = tw;
         }
-        int msg, slot = -1;
-        if (Mem.sym != Mem.symReported) msg = symMsg();
+        int msg, slot = -1, cw = -1;
+        // v1.13 expansion: every other turn the seen cells go first. After moving to another tower a unit re-sends
+        // every ruin it knows, one a turn, so the cells waited behind 20-30 ruin facts: on headphones at round 100
+        // the towers knew 15 of the 48 cells the team had seen.
+        if (G.BIG && (G.round & 1) == 0 && Mem.sym == Mem.symReported) {
+            for (int w = 0; w < Mem.NW; w++) {
+                if ((Mem.cellSeen[w] & ~Mem.cellSent[w]) != 0) { cw = w; break; }
+            }
+        }
+        if (cw >= 0) msg = cellMsg(cw);
+        else if (Mem.sym != Mem.symReported) msg = symMsg();
         else {
             int best = -1, bestR = -1;
             for (int s = Mem.nRuin; --s >= 0; ) {
@@ -84,12 +105,23 @@ public class Comms {
                     if (pr > best || (pr == best && Mem.changed[s] > bestR)) { best = pr; bestR = Mem.changed[s]; slot = s; }
                 }
             }
-            if (slot < 0) return;
-            msg = ruinMsg(slot);
+            if (slot >= 0) msg = ruinMsg(slot);
+            else {
+                // v1.13 expansion: nothing new about ruins, so tell the tower which cells I have seen
+                for (int w = 0; w < Mem.NW; w++) {
+                    if ((Mem.cellSeen[w] & ~Mem.cellSent[w]) != 0) { cw = w; break; }
+                }
+                if (cw < 0) return;
+                msg = cellMsg(cw);
+            }
         }
+        // the engine throws a NullPointerException (not a GameActionException) when no robot stands at tw, which
+        // happens when an over-limit turn resumes a round later and the tower fell meanwhile
+        if (!G.rc.canSenseRobotAtLocation(tw)) return;
         if (G.rc.canSendMessage(tw, msg)) {
             G.rc.sendMessage(tw, msg);
             if (slot >= 0) Mem.sentAt[slot] = Mem.changed[slot];
+            else if (cw >= 0) Mem.cellSent[cw] = Mem.cellSeen[cw];
             else Mem.symReported = Mem.sym;
         }
     }
@@ -115,11 +147,19 @@ public class Comms {
             if (r.team != G.me || r.type.isTowerType()) continue;
             if (G.here.distanceSquaredTo(r.location) > 20) continue;
             if (Clock.getBytecodesLeft() < 3000) break;
-            if (!G.rc.canSendMessage(r.location)) continue;
-            int per = (r.ID == newId && G.round - newRound <= 2) ? 8 : 3;
+            if (!G.rc.canSenseRobotAtLocation(r.location) || !G.rc.canSendMessage(r.location)) continue;
+            boolean fresh = r.ID == newId && G.round - newRound <= 2;
+            // v1.13 expansion: the seen-cell words, all of them to a new unit on its first turn (on top of its 8 facts),
+            // one every other turn to the others (in place of their third fact)
+            int words = G.BIG && fresh && G.round - newRound == 1 ? Mem.NW : 0;
+            int per = (fresh ? 8 : 3) + words;
             for (int j = 0; j < per && sent < 16; j++) {
                 int msg;
-                if (j == 0 && ((G.round + r.ID) & 7) == 0) msg = symMsg();
+                if (j < words || (G.BIG && !fresh && j == 2 && ((G.round + r.ID) & 1) == 0)) {
+                    int w = j < words ? j : (rot + r.ID) % Mem.NW;
+                    if (Mem.cellSeen[w] == 0) continue;
+                    msg = cellMsg(w);
+                } else if (j == words && ((G.round + r.ID) & 7) == 0) msg = symMsg();
                 else {
                     int q = rot * 7 + r.ID + j;
                     int s = nf > 0 && (j & 1) == 0 ? freeS[q % nf] : q % n;
@@ -132,8 +172,9 @@ public class Comms {
         }
         rot++;
         for (int j = 0; j < 3 && G.rc.canBroadcastMessage() && Clock.getBytecodesLeft() > 1500; j++) {
-            int s = (G.round * 3 + j) % (n + 1);
-            int msg = s == n ? symMsg() : (Mem.info[s] > 0 ? ruinMsg(s) : 0);
+            int s = (G.round * 3 + j) % (n + 1 + (G.BIG ? Mem.NW : 0));
+            int msg = s > n ? (Mem.cellSeen[s - n - 1] != 0 ? cellMsg(s - n - 1) : 0)
+                    : (s == n ? symMsg() : (Mem.info[s] > 0 ? ruinMsg(s) : 0));
             if (msg != 0) G.rc.broadcastMessage(msg);
         }
     }

@@ -13,6 +13,9 @@ public class Soldier {
         if (srpSkip == null) srpSkip = new int[G.W * G.H / 16 + 64];
         Jobs.pick();
         G.prof();
+        // combined test: a new soldier's first turn ran over the limit 55-62% of the time with the economy module
+        // (lc25ad 14%); the rest of the turn then ran a round later on stale sensing. Skip the job instead.
+        if (G.round == G.spawnRound && Clock.getBytecodesLeft() < 3800) { G.why("wait", null, "spawn turn short of bytecodes"); return; }
         MapLocation t = Jobs.tgt;
         switch (Jobs.job) {
             case Plan.REFILL:
@@ -223,7 +226,7 @@ public class Soldier {
                 if (outOfReach(ru, s)) return;
                 Nav.goTo(ru);
             }
-            UnitType tt = Plan.towerType(G.rc.getNumberTowers(), Mem.countTowers(1, 1), Mem.countTowers(1, 0));
+            UnitType tt = Plan.towerType(G.rc.getNumberTowers(), Mem.countTowers(1, 1), Mem.countTowers(1, 0), ru);
             if (G.rc.canMarkTowerPattern(tt, ru)) {
                 G.rc.markTowerPattern(tt, ru);
                 Jobs.progress();

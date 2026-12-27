@@ -15,9 +15,9 @@ public class Plan {
 
     // ---------------- jobs ----------------
     static final int EXPLORE = 0, REFILL = 1, TOWER = 2, SRP = 3, ATTACK = 4, CLEAN = 5, MOP = 6, HUNT = 7,
-            PAINT = 8, REPAINT = 9, RING = 10;
+            PAINT = 8, REPAINT = 9, RING = 10, SCOUT = 11;
     static final String[] NAMES = {"explore", "refill", "tower", "srp", "attack", "clean", "mop", "hunt", "paint",
-            "repaint", "ring"};
+            "repaint", "ring", "scout"};
 
     /** what a job is worth to this unit type before distance and crowding */
     static int value(int job, UnitType t) {
@@ -35,6 +35,9 @@ public class Plan {
             case PAINT: return t == UnitType.SPLASHER ? 35 : 30;
             case REPAINT: return 55;          // splasher over enemy paint
             case RING: return 100;            // v1.9 supply, step 3: paint the money tower ring at home so it can rebuild
+            // v1.13 expansion: a third of the soldiers look at unseen cells of our half before painting empty tiles (71%
+            // of the free ruins on our half in rounds 100-200 were known to no soldier, 92% of those never seen)
+            case SCOUT: return t == UnitType.SOLDIER ? 70 : 0;
             default: return 0;
         }
     }
@@ -60,6 +63,7 @@ public class Plan {
     static final int SRP_FRONT = 5;        // no new pattern if enemy paint is known this close to the center (v1.13b: was 4, probe tiles)
     static final int CLEAN_MAX = 80, CLEAN_SKIP = 60;
     static final int EXPLORE_MAX = 60;
+    static final int SCOUT_MAX = 30, SCOUT_SKIP = 100;   // v1.13 expansion: give up a cell not seen after 30 rounds
     // v1.9 supply, step 3b: the ring waits until the opening is over and chips are idle (lc25r started it at round 5
     // and the third and fourth towers came later)
     static final int RING_MAX = 40, RING_CHIPS = 2000, RING_PAINT = 60, RING_ROUND = 60;
@@ -171,7 +175,55 @@ public class Plan {
     /** v1.5: rebuild an empty level-one tower when the chips cover the rebuild and still leave the next tower's 1000 */
     static final int REBUILD_CHIPS = 2000, REBUILD_PAINT = 100;
 
-    static UnitType towerType(int n, int money, int paintT) {
+    /** defense module: a ruin is in danger when enemy units are in sight or enemy paint lies within r^2 20 of it.
+     *  Measured on lc25ad vs the champion (75 games, 656 towers built after round 1): towers built with an enemy unit
+     *  within r^2 20 were destroyed within 100 rounds 38% of the time (2+ units 66%), with 4+ enemy paint tiles 38%
+     *  (10+ 62%), with neither 13%. A defense tower has twice the health (2000), r^2 16 range against r^2 9 (the
+     *  soldiers that take our towers kite at r^2 9) and 40+20 damage against 20+10, and pays 20 chips a hit. */
+    static final int DANGER_PAINT = 4, DANGER_MIN_TOWERS = 4;
+
+    static boolean danger(MapLocation ru) {
+        if (Mem.nEnemyUnits > 0) return true;
+        int w = G.W, h = G.H, n = 0;
+        for (int dx = -4; dx <= 4; dx++) {
+            int x = ru.x + dx;
+            if (x < 0 || x >= w) continue;
+            int m = 20 - dx * dx;
+            for (int dy = -4; dy <= 4; dy++) {
+                if (dy * dy > m) continue;
+                int y = ru.y + dy;
+                if (y < 0 || y >= h) continue;
+                if ((Mem.tile[y * w + x] & 7) == Mem.ENEMY && ++n >= DANGER_PAINT) return true;
+            }
+        }
+        return false;
+    }
+
+    /** defense module v2: a ruin near the mirror line is a front ruin. g = |P - mirror(P)| over the largest such
+     *  distance on this map; every symmetry still possible must put it under FRONT_G. On lc25ad vs the champion,
+     *  towers with |P - M(P)| under 0.6 of the start tower's were destroyed within 100 rounds 35% of the time
+     *  (194 of 656 towers, half of all losses), 0.6-0.8 20%, farther 10-12%. */
+    static final double FRONT_G = 0.4;
+
+    static boolean front(MapLocation ru) {
+        int sy = Mem.sym, w1 = G.W - 1, h1 = G.H - 1;
+        if ((sy & 1) != 0) {
+            int dx = w1 - 2 * ru.x, dy = h1 - 2 * ru.y;
+            if (dx * dx + dy * dy >= FRONT_G * FRONT_G * (w1 * w1 + h1 * h1)) return false;
+        }
+        if ((sy & 2) != 0) {
+            int dx = w1 - 2 * ru.x;
+            if (dx * dx >= FRONT_G * FRONT_G * w1 * w1) return false;
+        }
+        if ((sy & 4) != 0) {
+            int dy = h1 - 2 * ru.y;
+            if (dy * dy >= FRONT_G * FRONT_G * h1 * h1) return false;
+        }
+        return true;
+    }
+
+    static UnitType towerType(int n, int money, int paintT, MapLocation ru) {
+        if (!rushNow() && n >= DANGER_MIN_TOWERS && (danger(ru) || front(ru))) return UnitType.LEVEL_ONE_DEFENSE_TOWER;
         if (threat() && n >= (TURTLE ? 3 : 6)) return UnitType.LEVEL_ONE_DEFENSE_TOWER;
         if (rushNow()) return paintT <= money ? UnitType.LEVEL_ONE_PAINT_TOWER : UnitType.LEVEL_ONE_MONEY_TOWER;
         // v1.5 (economy group 2): the first four new towers are money towers (early paint is the 500 every new tower

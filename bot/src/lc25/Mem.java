@@ -57,12 +57,23 @@ public class Mem {
         else if (c != EMPTY) bbBad[y] |= bit;
     }
 
+    // v1.13 expansion: which 5x5 cells some unit of ours has seen (its center tile known), shared through
+    // towers. Cell c = cy * CW + cx is bit c % 24 of word c / 24 (a message carries one word).
+    static int CW, CH, NC, NW;
+    static int[] cellSeen = new int[6], cellSent = new int[6];
+    static int[] cellSkip;            // this unit: cell -> round until it does not scout it again (could not get there)
+    static int scoutC = -1, scoutSince, scoutPicked;
+
     static void init() throws GameActionException {
         tile = new int[G.W * G.H];
         int hh = G.H;
         long all = G.W >= 64 ? -1L : (1L << G.W) - 1;
         bbBad = new long[hh]; bbE = new long[hh]; bbS = new long[hh]; bbP = new long[hh];
         for (int y = hh; --y >= 0; ) bbBad[y] = all;
+        CW = (G.W + 4) / 5;
+        CH = (G.H + 4) / 5;
+        NC = CW * CH;
+        NW = (NC + 23) / 24;
         // the engine uses these fixed constants for every map (GameWorld.patternArray)
         PAT_PAINT = GameConstants.PAINT_TOWER_PATTERN;
         PAT_MONEY = GameConstants.MONEY_TOWER_PATTERN;
@@ -406,6 +417,148 @@ public class Mem {
         knownFree = f;
         knownEnemy = e;
         knownDirty = dt;
+    }
+
+    static final int[] CDX = {1, 1, 0, -1, -1, -1, 0, 1}, CDY = {0, 1, 1, 1, 0, -1, -1, -1};
+
+    /** v1.13 expansion: mark my cell and its 8 neighbours as seen once their center is known (the first
+     *  version looked at one neighbour a turn and 64% of the scouts' cells had already been seen by someone) */
+    static void markCells() {
+        int cx = G.here.x / 5, cy = G.here.y / 5;
+        checkCell(cx, cy);
+        for (int k = 8; --k >= 0; ) {
+            int nx = cx + CDX[k], ny = cy + CDY[k];
+            if (nx >= 0 && ny >= 0 && nx < CW && ny < CH) checkCell(nx, ny);
+        }
+    }
+
+    static void checkCell(int cx, int cy) {
+        int c = cy * CW + cx, w = c / 24, b = 1 << (c % 24);
+        if ((cellSeen[w] & b) != 0) return;
+        int w0 = G.W, x0 = cx * 5, y0 = cy * 5, x1 = Math.min(x0 + 4, w0 - 1), y1 = Math.min(y0 + 4, G.H - 1);
+        int[] t = tile;
+        // seen = its center tile is known (the first version also wanted the four corners known to the same unit;
+        // units see cells piecemeal, so towers knew 11 of the 34 cells the team had seen by round 100 on headphones)
+        if ((t[((y0 + y1) >> 1) * w0 + ((x0 + x1) >> 1)] & 7) == UNK) return;
+        cellSeen[w] |= b;
+    }
+
+    static MapLocation cellCenter(int c) {
+        int cx = c % CW, cy = c / CW, x0 = cx * 5, y0 = cy * 5;
+        return new MapLocation((x0 + Math.min(x0 + 4, G.W - 1)) >> 1, (y0 + Math.min(y0 + 4, G.H - 1)) >> 1);
+    }
+
+    static boolean cellIsSeen(int c) {
+        return (cellSeen[c / 24] & (1 << (c % 24))) != 0;
+    }
+
+    /** v1.13 expansion: the cell to look at next: of 20 random cells within 4 cells (20 steps) of mine, the nearest
+     *  that no unit of ours has seen (Chebyshev steps to its center plus offHeading; cells nearer the
+     *  enemy's mirror of home than my home cost 10 more); 12 random cells anywhere if none is near. ownHalf: only cells
+     *  on my side. Kept 10 rounds while unseen; given up after SCOUT_MAX rounds. (A full sweep over the unseen cells
+     *  cost up to 4000 bytecodes and sent 13.5% of the opening turns over the limit.) */
+    static int scoutNone = -100;   // round of the last search that found no cell on my side
+
+    static MapLocation scoutCell(boolean ownHalf) {
+        int rnd = G.round;
+        if (ownHalf && rnd - scoutNone < 10 && (scoutC < 0 || !mineSide(cellCenter(scoutC)))) return null;
+        if (scoutC >= 0 && !cellIsSeen(scoutC)) {
+            if (rnd - scoutSince > Plan.SCOUT_MAX) {
+                if (cellSkip == null) cellSkip = new int[NC];
+                cellSkip[scoutC] = rnd + Plan.SCOUT_SKIP;
+                scoutC = -1;
+            } else if (rnd - scoutPicked < 10 || Clock.getBytecodesLeft() < 6000) {
+                MapLocation m = cellCenter(scoutC);
+                return (!ownHalf || mineSide(m)) ? m : null;
+            }
+        }
+        if (Clock.getBytecodesLeft() < 6000) return null;
+        MapLocation h = G.here, home = G.home != null ? G.home : h, mh = mirror(home);
+        int hx = h.x, hy = h.y, ax = home.x, ay = home.y, bx = mh.x, by = mh.y, id = G.id;
+        int best = 1 << 30, bc = -1, cw = CW, ch = CH, gw = G.W, gh = G.H, ccx = hx / 5, ccy = hy / 5, bpen = 0, bdx = 0, bdy = 0;
+        int[] skip = cellSkip, seen = cellSeen;
+        for (int k = 32; --k >= 0; ) {
+            int cx, cy;
+            if (k >= 12) { cx = ccx + G.rand(9) - 4; cy = ccy + G.rand(9) - 4; }
+            else {
+                if (bc >= 0) break;
+                cx = G.rand(cw); cy = G.rand(ch);
+            }
+            if (cx < 0 || cy < 0 || cx >= cw || cy >= ch) continue;
+            int c = cy * cw + cx;
+            if ((seen[c / 24] & (1 << (c % 24))) != 0 || (skip != null && skip[c] > rnd)) continue;
+            int x0 = cx * 5, y0 = cy * 5;
+            int x = (x0 + Math.min(x0 + 4, gw - 1)) >> 1, y = (y0 + Math.min(y0 + 4, gh - 1)) >> 1;
+            int dx = x - hx, dy = y - hy;
+            if (dx < 0) dx = -dx;
+            if (dy < 0) dy = -dy;
+            int d = dx > dy ? dx : dy;
+            if ((x - ax) * (x - ax) + (y - ay) * (y - ay) > (x - bx) * (x - bx) + (y - by) * (y - by)) {
+                if (ownHalf) continue;
+                d += 10;
+            }
+            int pen = offHeading(x - hx, y - hy);
+            d += pen;
+            if (d < best) { best = d; bc = c; bpen = pen; bdx = x - hx; bdy = y - hy; }
+        }
+        if (bc >= 0) turnIfNeeded(bpen, bdx, bdy);
+        if (bc < 0 && ownHalf) scoutNone = rnd;
+        if (bc != scoutC) scoutSince = rnd;
+        scoutC = bc;
+        scoutPicked = rnd;
+        return bc < 0 ? null : cellCenter(bc);
+    }
+
+    /** v1.13 expansion: the heading (CDX/CDY index) this unit explores along. The champion's first four soldiers were
+     *  17.5 steps from home at round 60 and had seen 811 tiles, ours 13 steps and 598: picking the nearest unseen point
+     *  each time is a random walk around home. First heading: one of the directions that stays on my side for 6 steps
+     *  from home, by id; it turns toward what it picks once twice in a row nothing unseen lies ahead. */
+    static int hdg = -1, notAhead;
+
+    static int heading() {
+        if (hdg >= 0) return hdg;
+        MapLocation home = G.home != null ? G.home : G.here;
+        int n = 0, pick = -1;
+        for (int k = 0; k < 8; k++) {
+            int x = home.x + 6 * CDX[k], y = home.y + 6 * CDY[k];
+            if (x < 0 || y < 0 || x >= G.W || y >= G.H || !mineSide(new MapLocation(x, y))) continue;
+            n++;
+        }
+        int want = n > 0 ? G.id % n : 0;
+        for (int k = 0; k < 8 && pick < 0; k++) {
+            int x = home.x + 6 * CDX[k], y = home.y + 6 * CDY[k];
+            if (n > 0 && (x < 0 || y < 0 || x >= G.W || y >= G.H || !mineSide(new MapLocation(x, y)))) continue;
+            if (want-- == 0) pick = k;
+        }
+        hdg = pick < 0 ? (G.id & 7) : pick;
+        return hdg;
+    }
+
+    /** 0 if (dx, dy) lies within 45 degrees of my heading, 6 within 90, 16 behind */
+    static int offHeading(int dx, int dy) {
+        int k = heading(), hx = CDX[k], hy = CDY[k];
+        int dot = dx * hx + dy * hy, crs = dx * hy - dy * hx;
+        if (crs < 0) crs = -crs;
+        return dot > 0 ? (crs <= dot ? 0 : 6) : 16;
+    }
+
+    /** after a pick: count picks with nothing ahead; on the second one in a row turn toward the pick */
+    static void turnIfNeeded(int pen, int dx, int dy) {
+        if (pen == 0) { notAhead = 0; return; }
+        if (++notAhead < 2) return;
+        notAhead = 0;
+        int best = hdg, bs = Integer.MIN_VALUE;
+        for (int k = 0; k < 8; k++) {
+            int s = dx * CDX[k] + dy * CDY[k];
+            if (CDX[k] != 0 && CDY[k] != 0) s = s * 7 / 10;   // diagonals: unit length
+            if (s > bs) { bs = s; best = k; }
+        }
+        hdg = best;
+    }
+
+    static boolean mineSide(MapLocation m) {
+        MapLocation home = G.home != null ? G.home : G.here, mh = mirror(home);
+        return m.distanceSquaredTo(home) <= m.distanceSquaredTo(mh);
     }
 
     static int countTowers(int ow, int tt) {
