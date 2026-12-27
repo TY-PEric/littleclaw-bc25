@@ -12,7 +12,8 @@ public class Tower {
     static boolean dirtyNear() {
         for (int s = Mem.nRuin; --s >= 0; ) {
             if (Mem.owner[s] != 0 || Mem.dirty[s] == 0 || Mem.info[s] == 0) continue;
-            if (G.cheb(G.here, Mem.ruin[s]) <= Plan.DIRTY_SPAWN_R) return true;
+            // lc25 contest: not for a ruin on the enemy's half (moppers put those last)
+            if (G.cheb(G.here, Mem.ruin[s]) <= Plan.DIRTY_SPAWN_R && !Plan.theirHalf(Mem.ruin[s])) return true;
         }
         return false;
     }

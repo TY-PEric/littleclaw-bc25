@@ -414,6 +414,11 @@ public class Micro {
         MapLocation best = null;
         boolean bestSec = false;
         int bs = 1 << 30;
+        // lc25 contest: the empty tiles of the nearest dirty free ruin's 5x5 (the enemy painted in it) come right
+        // after marked ones: our paint there cannot be painted over, so the enemy needs a mopper before it can finish
+        MapLocation dz = lean ? null : Mem.knownDirty;
+        int zx = -99, zy = -99;
+        if (dz != null && G.cheb(h, dz) <= 5) { zx = dz.x; zy = dz.y; }
         for (int dx = -3; dx <= 3; dx++) {
             int x = h.x + dx;
             if (x < 0 || x >= w) continue;
@@ -435,13 +440,13 @@ public class Micro {
                     s = d;
                     sec = mk == 2;
                 } else if (code == Mem.EMPTY && !lean) {
-                    s = 100 + d;
+                    s = (x - zx <= 2 && zx - x <= 2 && y - zy <= 2 && zy - y <= 2) ? 50 + d : 100 + d;
                     sec = ((Mem.LAT >> (((x + 2) & 3) * 4 + ((y + 2) & 3))) & 1) != 0;   // v1.13: 4-grid pattern colours
                 } else continue;
                 if (s < bs) { bs = s; best = new MapLocation(x, y); bestSec = sec; }
             }
         }
-        if (best != null && bs >= 100) {
+        if (best != null && bs >= 50) {
             // v1.13b: an empty tile in the 5x5 of a ruin we may build on takes the money tower's colour (most towers are
             // money towers; with the grid colour there, towers 7-8 took 36-39 paint actions instead of 24-26), and one in
             // the 5x5 of our own tower that tower's colour
@@ -472,7 +477,7 @@ public class Micro {
             if (h.distanceSquaredTo(best) > Mem.scanR2 || Mem.scanRound != G.round) {
                 MapInfo mi = G.rc.senseMapInfo(best);
                 PaintType p = mi.getPaint();
-                if (bs >= 100) { if (p != PaintType.EMPTY) return; }
+                if (bs >= 50) { if (p != PaintType.EMPTY) return; }
                 else {
                     PaintType m = mi.getMark();
                     if (m == PaintType.EMPTY || m == p || p.isEnemy()) return;

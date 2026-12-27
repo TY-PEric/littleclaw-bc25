@@ -213,7 +213,10 @@ public class Jobs {
         if (G.rc.getNumberTowers() < 25) {
             // v1.10 opening module: the nearest free ruin no closer soldier of ours can see; else join one as before
             MapLocation fr = (job != Plan.TOWER || ((r + G.id) % 3) == 0) ? freeRuinFor() : null;
-            if (fr != null) consider(Plan.TOWER, fr, 0, "free ruin, mine");
+            if (fr != null) {
+                int fs = Mem.slotAt(fr);
+                consider(Plan.TOWER, fr, 0, fs >= 0 && Mem.dirty[fs] != 0 ? "contest ruin" : "free ruin, mine");   // lc25
+            }
             else {
                 fr = Mem.nearestFreeRuin;
                 if (fr == null) fr = Mem.knownFree;
@@ -262,13 +265,19 @@ public class Jobs {
         // empty tiles or on another tower (lc25dc against the champion, 146 of 451)
         boolean open = Plan.lean();
         for (int s = Mem.nRuin; --s >= 0; ) {
-            if (Mem.owner[s] != 0 || Mem.info[s] == 0 || Mem.blockedUntil[s] > rnd || Mem.dirty[s] != 0) continue;
+            if (Mem.owner[s] != 0 || Mem.info[s] == 0 || Mem.blockedUntil[s] > rnd) continue;
             MapLocation l = Mem.ruin[s];
             int d = G.cheb(h, l);
             if (d > Plan.SPREAD_R) continue;
+            int e = d;
+            // lc25 contest: a dirty ruin on our half or the middle with an empty tile I know of is still a tower job
+            // (Plan.CONTEST_FARTHER): I paint the empty tiles, which locks the enemy out, then post it for a mopper
+            if (Mem.dirty[s] != 0) {
+                if (open || Plan.theirHalf(l) || Mem.emptyIn5(l) == 0) continue;
+                e += Plan.CONTEST_FARTHER;
+            }
             // lc25dd: a ruin we already marked (started) counts as STARTED_NEARER steps nearer; the mark left of the
             // ruin is there for every tower pattern
-            int e = d;
             if (l.x > 0 && ((t[l.y * w + l.x - 1] >> 3) & 3) != 0) e -= Plan.STARTED_NEARER;
             if (e >= bd || (Mem.net > 0 && Nav.inTowerRange(l))) continue;
             boolean taken = false;

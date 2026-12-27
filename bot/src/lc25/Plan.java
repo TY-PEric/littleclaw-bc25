@@ -155,6 +155,30 @@ public class Plan {
      *  half: 0.83 ruins a game had our paint and nobody on them) */
     static final int STARTED_NEARER = 6;
 
+    // lc25 contest module: the middle ruins. lc25dn against the champion (24 games): of the ~3.8 ruins a side has
+    // towards the middle of its own half, at round 150 we held 1.3 and the champion 0.6 of them, the champion 1.8 of
+    // its own and we 0.2. Free ruins the enemy had painted most of (6+ tiles, more than ours) and had not finished
+    // after 10 rounds: where our moppers had cleared a tile of it in those 10 rounds, the enemy finished it within
+    // 70 rounds 2 of 12 times on our half and 0 of 3 in the middle; where nobody had, 23 of 38 and 26 of 34. But 31%
+    // of our moppers' cleaning turns were on the enemy's half (where it finished 130 of 138 anyway) and soldiers never
+    // went to such ruins (dirty). A soldier's paint on an empty tile of the 5x5 cannot be painted over: the enemy
+    // needs a mopper before it can finish. So: soldiers take enemy-started ruins on our half and the middle as tower
+    // jobs (they paint every empty tile, then post it for a mopper as before), passing soldiers paint the empty
+    // tiles of any enemy-started 5x5 first, and moppers and towers put our half and the middle first.
+    /** a dirty ruin a soldier may take counts as this many steps farther than a clean one */
+    static final int CONTEST_FARTHER = 4;
+    /** a mopper counts a dirty ruin on the enemy's half as this many steps farther */
+    static final int THEIR_HALF_FARTHER = 12;
+
+    /** lc25: l is on the enemy's half as seen from my home: |l - home| / (|l - home| + |l - mirror(home)|) above
+     *  0.55 (|l - home|^2 more than 1.5 times |l - mirror(home)|^2). A unit's home is the tower it was built at. */
+    static boolean theirHalf(MapLocation l) {
+        MapLocation h = G.home;
+        if (h == null) return false;
+        MapLocation m = Mem.mirror(h);
+        return 2 * l.distanceSquaredTo(h) > 3 * l.distanceSquaredTo(m);
+    }
+
     /** chips a tower keeps back so soldiers can finish towers (1000 each) */
     static int chipReserve(int towerPaint) {
         if (rushNow() || towerPaint >= 900) return 0;

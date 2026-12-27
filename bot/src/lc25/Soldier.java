@@ -482,7 +482,7 @@ public class Soldier {
         // lc25dm: off the grid too, a site may lie over one of our towers' 5x5 (marked over first, as grid sites are;
         // lc25db kept off-grid sites 5+ from our towers). The champion completes 56% of its patterns with the unit
         // within 3 of its own tower and never rebuilds; our own-unit breaks fell after lc25db's clash checks.
-        // lc25: but not over a money tower's ring, except at the offsets that agree with it (RING_OK): money towers
+        // lc25dn: but not over a money tower's ring, except at the offsets that agree with it (RING_OK): money towers
         // are the ones we rebuild (176 of 184). lc25dm lost 5 of 75 Kragle games (f25) that lc25dl won; on those maps
         // its off-grid patterns broke money rings 1.8 times a game and rebuilds fell 2.6 -> 1.0 (r101-200)
         if (off) for (int s = nNearOwn; --s >= 0; ) {
@@ -516,12 +516,12 @@ public class Soldier {
         return false;
     }
 
-    /** lc25 (from lc25dj): [tower type 0 paint, 1 money, 2 defense][oy + 4], bit ox + 4: a resource pattern centred at
+    /** lc25dn (from lc25dj): [tower type 0 paint, 1 money, 2 defense][oy + 4], bit ox + 4: a resource pattern centred at
      *  (ox, oy) from the tower agrees with the tower pattern on every shared tile (GameConstants, worked out offline) */
     static final int[][] RING_OK = {{257, 0, 0, 0, 0, 0, 0, 0, 257}, {68, 130, 257, 0, 0, 0, 257, 130, 68},
             {0, 68, 130, 0, 0, 0, 130, 68, 0}};
 
-    /** lc25: a pattern centred at c keeps the ring of our tower in slot s whole (always, if c is 5+ away) */
+    /** lc25dn: a pattern centred at c keeps the ring of our tower in slot s whole (always, if c is 5+ away) */
     static boolean ringOk(int s, MapLocation c) {
         MapLocation tw = Mem.ruin[s];
         int ox = c.x - tw.x + 4, oy = c.y - tw.y + 4;

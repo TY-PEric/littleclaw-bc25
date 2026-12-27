@@ -293,6 +293,22 @@ public class Mem {
         return e > 0 ? e : (u > 0 ? -1 : 0);
     }
 
+    /** lc25 contest: empty tiles in the 5x5 around ruin c as I remember them */
+    static int emptyIn5(MapLocation c) {
+        int w = G.W, n = 0;
+        int[] t = tile;
+        int x0 = c.x - 2, x1 = c.x + 2, y0 = c.y - 2, y1 = c.y + 2;
+        if (x0 < 0) x0 = 0;
+        if (y0 < 0) y0 = 0;
+        if (x1 >= w) x1 = w - 1;
+        if (y1 >= G.H) y1 = G.H - 1;
+        for (int y = y0; y <= y1; y++) {
+            int b = y * w;
+            for (int x = x0; x <= x1; x++) if ((t[b + x] & 7) == EMPTY) n++;
+        }
+        return n;
+    }
+
     /** robots in vision; towers and empty ruins update the ruin table */
     static void senseUnits() throws GameActionException {
         RobotInfo[] all = G.rc.senseNearbyRobots();
@@ -438,6 +454,10 @@ public class Mem {
         int bf = maxD + 1, be = maxD + 1, bdt = maxD + 1;
         MapLocation f = null, e = null, dt = null;
         int n = 0;
+        // lc25 contest: a mopper counts a dirty ruin on the enemy's half as Plan.THEIR_HALF_FARTHER steps farther
+        // (31% of lc25dn's mopper cleaning turns were there; the enemy finished 130 of 138 such ruins anyway, while 72
+        // of ours and in the middle went without a mopper)
+        MapLocation hm = skipClean != null && G.home != null ? mirror(G.home) : null, home = G.home;
         for (int s = nRuin; --s >= 0; ) {
             int ow = owner[s];
             if (ow == 1 || info[s] == 0) continue;
@@ -451,7 +471,11 @@ public class Mem {
                 if (d < be) { be = d; e = l; }
             } else {
                 if (d < bf && blockedUntil[s] <= rnd && dirty[s] == 0) { bf = d; f = l; }
-                if (dirty[s] != 0 && d < bdt && (skipClean == null || skipClean[s] <= rnd)) { bdt = d; dt = l; }
+                if (dirty[s] != 0 && (skipClean == null || skipClean[s] <= rnd)) {
+                    int dd = d;
+                    if (hm != null && 2 * l.distanceSquaredTo(home) > 3 * l.distanceSquaredTo(hm)) dd += Plan.THEIR_HALF_FARTHER;
+                    if (dd < bdt) { bdt = dd; dt = l; }
+                }
             }
         }
         net = n;
