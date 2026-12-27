@@ -29,7 +29,7 @@ public class Plan {
                 if (eco) return 0;
                 if (t == UnitType.SPLASHER) return rush ? 140 : 90;
                 return rush ? 150 : 70;
-            case CLEAN: return 90;            // enemy paint on a ruin we want (posted by a soldier)
+            case CLEAN: return 120;           // enemy paint on a ruin we want (posted by a soldier); v1.12 towers: was 90
             case MOP: return 45;              // any enemy paint in sight
             case HUNT: return TURTLE ? 80 : 60;
             case PAINT: return t == UnitType.SPLASHER ? 35 : 30;
@@ -44,10 +44,13 @@ public class Plan {
     static final int CROWD = 25;          // per ally of the same type already at the target
     static final int TURTLE_R = 12;       // turtle: no job farther than this from home
     static final int SEEK_R = 20;         // how far a unit looks in its memory for ruins and enemy towers
+    static final int CLEAN_SEEK_R = 30;   // v1.12 towers: how far a mopper looks for a dirty ruin
+    static final int DIRTY_SPAWN_R = 12;  // v1.12 towers: a tower spawns a mopper for a dirty free ruin this close
+    static final int DIRTY_SPAWN_GAP = 20;
 
     // timeouts (rounds)
     static final int TOWER_MAX = 150, TOWER_STALL = 40, TOWER_BLOCK = 120;
-    static final int DIRTY_WAIT = 3, DIRTY_BLOCK = 60;    // v1.3: was 8 rounds of waiting
+    static final int DIRTY_WAIT = 3, DIRTY_BLOCK = 20;    // v1.3: was 8 rounds of waiting; v1.12 towers: block was 60
     static final int REACH_STALL = 15;                    // v1.3: no step closer to the ruin in 15 rounds = out of reach
     static final int SRP_MAX = 90, SRP_STALL = 30, SRP_SKIP = 150;
     static final int SRP_MIN_PAINT = 70;   // v1.1: was 100; a pattern pays its paint back in about 15 rounds
@@ -89,6 +92,7 @@ public class Plan {
     static boolean threat() { return Mem.nEnemyUnits >= (TURTLE ? 1 : 3); }
 
     static UnitType spawnType(int spawned, int moppers) {
+        if (Tower.needMopper) return UnitType.MOPPER;   // v1.12 towers
         if ((Mem.nEnemyUnits > 0 || Mem.nEnemyPaint >= 4) && moppers * 3 <= spawned) return UnitType.MOPPER;
         if (spawned < 2 && G.round < 50) return UnitType.SOLDIER;
         spawned += G.id;   // v1.5: rebuilt towers restart their counters; the id keeps the cycle mixed
@@ -125,7 +129,7 @@ public class Plan {
     static boolean holdSpawn() {
         // third version: enemy paint in the tower's sight means moppers (spawnType makes them); on SandyBeach the
         // hold kept them back, no ruin got clean and the second version never built a third tower
-        if (!lean() || Mem.nEnemyUnits > 0 || Mem.nEnemyPaint >= 4) return false;
+        if (!lean() || Mem.nEnemyUnits > 0 || Mem.nEnemyPaint >= 4 || Tower.needMopper) return false;
         // second version: our four soldiers did not turn the chips into towers fast enough (2000+ idle from round 20
         // to 60 in the smoke games), so idle chips buy another soldier
         if (G.rc.getMoney() >= LEAN_IDLE_CHIPS) return false;

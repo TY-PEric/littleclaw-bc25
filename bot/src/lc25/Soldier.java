@@ -209,6 +209,7 @@ public class Soldier {
         patternState(ru, true);
         int s = Mem.slotAt(ru);
         if (pEnemy == 0 && pUnknown == 0) Mem.setDirty(s, 0, G.round);
+        else if (pEnemy > 0) Mem.setDirty(s, 1, G.round);   // v1.12 towers: post it now, a mopper comes while I paint the rest
         boolean badMarks = pMarked > 0 && pUnknown == 0 && !towerMarks();
         if (pMarked == 0 || badMarks) {
             if (G.here.distanceSquaredTo(ru) > 2) {

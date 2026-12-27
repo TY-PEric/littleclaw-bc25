@@ -59,7 +59,11 @@ public class Mem {
 
     /** read every tile within r2 of me (whole vision when r2 < 0); note ruins, symmetry, nearest enemy paint and
      *  empty tile. A small scan keeps last turn's nearest tiles if memory says they are still empty / enemy. */
+    static int scanRound = -1, scanR2;
+
     static void scan(int r2) throws GameActionException {
+        scanRound = G.round;
+        scanR2 = r2 < 0 ? GameConstants.VISION_RADIUS_SQUARED : r2;
         MapLocation oldE = nearestEnemyPaint, oldM = nearestEmpty;
         MapInfo[] infos = r2 < 0 ? G.rc.senseNearbyMapInfos() : G.rc.senseNearbyMapInfos(r2);
         near = infos;
@@ -90,6 +94,7 @@ public class Mem {
             int mb = mk == PaintType.EMPTY ? 0 : (mk == PaintType.ALLY_SECONDARY ? 16 : 8);
             t[i] = (old & ~31) | c | mb;
             if (oc == UNK) {
+                if (c != RUIN && (old >> 5) != 0) blockedUntil[(old >> 5) - 1] = Integer.MAX_VALUE;   // v1.12: a mirror that is no ruin
                 if (!first) newTile(l, c);
                 else if (c == RUIN) slotOf(l);
             }
@@ -175,6 +180,27 @@ public class Mem {
         if (rnd > info[s]) info[s] = rnd;
     }
 
+    /** v1.12 towers: enemy-painted tiles in the 5x5 around a ruin among the tiles read this turn; -1 when none but
+     *  some tile was not read this turn (older memory may be stale both ways, so it neither sets nor clears) */
+    static int enemyIn5(MapLocation c) {
+        if (scanRound != G.round) return -1;
+        int w = G.W, e = 0, u = 0, hx = G.here.x, hy = G.here.y, r2 = scanR2;
+        int[] t = tile;
+        for (int dx = -2; dx <= 2; dx++) {
+            int x = c.x + dx;
+            if (x < 0 || x >= w) continue;
+            for (int dy = -2; dy <= 2; dy++) {
+                int y = c.y + dy;
+                if (y < 0 || y >= G.H) continue;
+                if ((x - hx) * (x - hx) + (y - hy) * (y - hy) > r2) { u++; continue; }
+                int code = t[y * w + x] & 7;
+                if (code == ENEMY) e++;
+                else if (code == UNK) u++;
+            }
+        }
+        return e > 0 ? e : (u > 0 ? -1 : 0);
+    }
+
     /** robots in vision; towers and empty ruins update the ruin table */
     static void senseUnits() throws GameActionException {
         RobotInfo[] all = G.rc.senseNearbyRobots();
@@ -224,12 +250,47 @@ public class Mem {
             if (!occupied) {
                 int s = slotOf(l);
                 setRuin(s, 0, 0, 0, rnd);
+                // v1.12 towers: what I know of its 5x5 says whether it is still dirty (the flag used to clear only when
+                // a mopper finished there, and nobody else went back to look)
+                if (s >= 0) {
+                    int e = enemyIn5(l);
+                    if (e > 0) setDirty(s, 1, rnd);
+                    else if (e == 0) setDirty(s, 0, rnd);
+                }
                 int d = h.distanceSquaredTo(l);
                 if (s >= 0 && blockedUntil[s] <= rnd && dirty[s] == 0 && d < bestR) { bestR = d; fr = l; }
             }
         }
         nearestFreeRuin = fr;
         if (G.type.isTowerType()) setRuin(slotOf(h), 1, typeCode(G.type), G.rc.getPaint(), rnd);
+    }
+
+    /** v1.12 towers: once the symmetry is known, a free ruin seen on one side means one at its mirror. Vision is r2 20,
+     *  so soldiers painting near home never saw ruins 6-9 steps away (boxofchocolates: the champion built one of them
+     *  at r48, we built our third tower at r414; on Mirage our soldiers knew 2-8 of its 22 ruins by r150). Only mirrors
+     *  closer to our towers than the ruin seen; old info (round 1), so a real look wins. */
+    static int nMirrored;
+    static int nearOurs(MapLocation l) {
+        int best = 99;
+        for (int s = nRuin; --s >= 0; ) {
+            if (owner[s] != 1) continue;
+            int d = G.cheb(l, ruin[s]);
+            if (d < best) best = d;
+        }
+        return best;
+    }
+    static void mirrorRuins() {
+        if (sym != 1 && sym != 2 && sym != 4) return;
+        int n = nRuin;
+        if (nMirrored >= n) return;
+        for (int s = nMirrored; s < n; s++) {
+            if (owner[s] != 0 || info[s] == 0) continue;
+            MapLocation m = mirror(ruin[s]);
+            if (nearOurs(m) >= nearOurs(ruin[s])) continue;
+            int t = slotOf(m);
+            if (t >= 0 && info[t] == 0) setRuin(t, 0, 0, 0, 1);
+        }
+        nMirrored = n;
     }
 
     /** best guess of where the enemy is: mirror of loc under the first symmetry still possible */

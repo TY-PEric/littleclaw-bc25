@@ -5,6 +5,17 @@ import battlecode.common.*;
 /** Tower execution: shoot (Micro), spawn what Plan asks for, upgrade when Plan says it is rich enough, relay facts. */
 public class Tower {
     static int spawned, moppers;
+    // v1.12 towers: a dirty free ruin near this tower and no mopper of ours in sight
+    static boolean needMopper;
+    static int lastMopperFor = -1000;
+
+    static boolean dirtyNear() {
+        for (int s = Mem.nRuin; --s >= 0; ) {
+            if (Mem.owner[s] != 0 || Mem.dirty[s] == 0 || Mem.info[s] == 0) continue;
+            if (G.cheb(G.here, Mem.ruin[s]) <= Plan.DIRTY_SPAWN_R) return true;
+        }
+        return false;
+    }
 
     static void turn() throws GameActionException {
         G.role = "TWR";
@@ -12,6 +23,7 @@ public class Tower {
         if ((G.round + G.id) % 4 == 0) Mem.scan(-1);
         Mem.senseUnits();
         Comms.read();
+        Mem.mirrorRuins();   // v1.12 towers
         Micro.towerShoot();
         spawn();
         rebuild();
@@ -67,6 +79,8 @@ public class Tower {
 
     static void spawn() throws GameActionException {
         if (!G.rc.isActionReady()) return;
+        needMopper = G.round - lastMopperFor >= Plan.DIRTY_SPAWN_GAP && dirtyNear()
+                && Unit.typeNear(G.here, 20, UnitType.MOPPER) == 0;
         if (Plan.holdSpawn()) { G.why("wait", null, "lean opening"); return; }
         UnitType t = Plan.spawnType(spawned, moppers);
         int chips = G.rc.getMoney(), paint = G.rc.getPaint();
@@ -89,6 +103,9 @@ public class Tower {
         if (best == null) return;
         G.rc.buildRobot(t, best);
         spawned++;
+        RobotInfo nr = G.rc.senseRobotAtLocation(best);
+        if (nr != null) { Comms.newId = nr.ID; Comms.newRound = G.round; }
+        if (needMopper && t == UnitType.MOPPER) { lastMopperFor = G.round; G.trig[2]++; }
         if (t == UnitType.MOPPER) moppers++;
         G.why("spawn", best, G.tname(t));
     }
