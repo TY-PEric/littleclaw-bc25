@@ -276,7 +276,7 @@ public class Mem {
      *  some tile was not read this turn (older memory may be stale both ways, so it neither sets nor clears) */
     static int enemyIn5(MapLocation c) {
         if (scanRound != G.round) return -1;
-        int w = G.W, e = 0, u = 0, hx = G.here.x, hy = G.here.y, r2 = scanR2;
+        int w = G.W, e = 0, u = 0, o = 0, hx = G.here.x, hy = G.here.y, r2 = scanR2;
         int[] t = tile;
         for (int dx = -2; dx <= 2; dx++) {
             int x = c.x + dx;
@@ -288,12 +288,15 @@ public class Mem {
                 int code = t[y * w + x] & 7;
                 if (code == ENEMY) e++;
                 else if (code == UNK) u++;
+                else if (code >= ALLY_P && code != ENEMY) o++;
             }
         }
+        ours5 = o;
         return e > 0 ? e : (u > 0 ? -1 : 0);
     }
+    static int ours5;   // lc25: our tiles among those the last enemyIn5 read
 
-    /** lc25 contest: empty tiles in the 5x5 around ruin c as I remember them */
+    /** lc25do contest: empty tiles in the 5x5 around ruin c as I remember them */
     static int emptyIn5(MapLocation c) {
         int w = G.W, n = 0;
         int[] t = tile;
@@ -365,7 +368,9 @@ public class Mem {
                 // (defensetower (17,46): clean from r23, no soldier took it before r211)
                 if (s >= 0) {
                     int e = enemyIn5(l);
-                    if (e >= 0 || owner[s] != 0 || info[s] <= 1) setRuin(s, 0, 0, 0, rnd);
+                    // lc25: a free ruin's type field says whether the enemy has more of its 5x5 than we have (its
+                    // site); it travels with the ruin messages (the field is unused for free ruins)
+                    if (e >= 0 || owner[s] != 0 || info[s] <= 1) setRuin(s, 0, e > ours5 ? 1 : 0, 0, rnd);
                     if (e > 0) setDirty(s, 1, rnd);
                     else if (e == 0) setDirty(s, 0, rnd);
                 }
@@ -454,10 +459,9 @@ public class Mem {
         int bf = maxD + 1, be = maxD + 1, bdt = maxD + 1;
         MapLocation f = null, e = null, dt = null;
         int n = 0;
-        // lc25 contest: a mopper counts a dirty ruin on the enemy's half as Plan.THEIR_HALF_FARTHER steps farther
+        // lc25do contest: a mopper counts a dirty ruin on the enemy's half as Plan.THEIR_HALF_FARTHER steps farther
         // (31% of lc25dn's mopper cleaning turns were there; the enemy finished 130 of 138 such ruins anyway, while 72
         // of ours and in the middle went without a mopper)
-        MapLocation hm = skipClean != null && G.home != null ? mirror(G.home) : null, home = G.home;
         for (int s = nRuin; --s >= 0; ) {
             int ow = owner[s];
             if (ow == 1 || info[s] == 0) continue;
@@ -473,7 +477,10 @@ public class Mem {
                 if (d < bf && blockedUntil[s] <= rnd && dirty[s] == 0) { bf = d; f = l; }
                 if (dirty[s] != 0 && (skipClean == null || skipClean[s] <= rnd)) {
                     int dd = d;
-                    if (hm != null && 2 * l.distanceSquaredTo(home) > 3 * l.distanceSquaredTo(hm)) dd += Plan.THEIR_HALF_FARTHER;
+                    if (skipClean != null && Plan.theirHalf(l)) {
+                        if (ttype[s] == 1) continue;   // lc25: the enemy's own site on its half
+                        dd += Plan.THEIR_HALF_FARTHER;
+                    }
                     if (dd < bdt) { bdt = dd; dt = l; }
                 }
             }

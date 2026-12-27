@@ -414,7 +414,7 @@ public class Micro {
         MapLocation best = null;
         boolean bestSec = false;
         int bs = 1 << 30;
-        // lc25 contest: the empty tiles of the nearest dirty free ruin's 5x5 (the enemy painted in it) come right
+        // lc25do contest: the empty tiles of the nearest dirty free ruin's 5x5 (the enemy painted in it) come right
         // after marked ones: our paint there cannot be painted over, so the enemy needs a mopper before it can finish
         MapLocation dz = lean ? null : Mem.knownDirty;
         int zx = -99, zy = -99;

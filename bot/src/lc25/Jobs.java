@@ -215,7 +215,7 @@ public class Jobs {
             MapLocation fr = (job != Plan.TOWER || ((r + G.id) % 3) == 0) ? freeRuinFor() : null;
             if (fr != null) {
                 int fs = Mem.slotAt(fr);
-                consider(Plan.TOWER, fr, 0, fs >= 0 && Mem.dirty[fs] != 0 ? "contest ruin" : "free ruin, mine");   // lc25
+                consider(Plan.TOWER, fr, 0, fs >= 0 && Mem.dirty[fs] != 0 ? "contest ruin" : "free ruin, mine");   // lc25do
             }
             else {
                 fr = Mem.nearestFreeRuin;
@@ -270,7 +270,7 @@ public class Jobs {
             int d = G.cheb(h, l);
             if (d > Plan.SPREAD_R) continue;
             int e = d;
-            // lc25 contest: a dirty ruin on our half or the middle with an empty tile I know of is still a tower job
+            // lc25do contest: a dirty ruin on our half or the middle with an empty tile I know of is still a tower job
             // (Plan.CONTEST_FARTHER): I paint the empty tiles, which locks the enemy out, then post it for a mopper
             if (Mem.dirty[s] != 0) {
                 if (open || Plan.theirHalf(l) || Mem.emptyIn5(l) == 0) continue;

@@ -155,7 +155,7 @@ public class Plan {
      *  half: 0.83 ruins a game had our paint and nobody on them) */
     static final int STARTED_NEARER = 6;
 
-    // lc25 contest module: the middle ruins. lc25dn against the champion (24 games): of the ~3.8 ruins a side has
+    // lc25do contest module: the middle ruins. lc25dn against the champion (24 games): of the ~3.8 ruins a side has
     // towards the middle of its own half, at round 150 we held 1.3 and the champion 0.6 of them, the champion 1.8 of
     // its own and we 0.2. Free ruins the enemy had painted most of (6+ tiles, more than ours) and had not finished
     // after 10 rounds: where our moppers had cleared a tile of it in those 10 rounds, the enemy finished it within
@@ -167,17 +167,43 @@ public class Plan {
     // tiles of any enemy-started 5x5 first, and moppers and towers put our half and the middle first.
     /** a dirty ruin a soldier may take counts as this many steps farther than a clean one */
     static final int CONTEST_FARTHER = 4;
-    /** a mopper counts a dirty ruin on the enemy's half as this many steps farther */
+    /** a mopper counts a dirty ruin on the enemy's half as this many steps farther; lc25: and leaves the enemy's own
+     *  sites there alone (Mem.ttype 1 on a free ruin: the enemy has more tiles of the 5x5 than we have). lc25do kept
+     *  31% of the cleaning turns on the enemy's half: the closer dirty ruins of a mopper at the front were mostly the
+     *  enemy's sites there (6.7 a game, against 1.8 on our half) */
     static final int THEIR_HALF_FARTHER = 12;
 
-    /** lc25: l is on the enemy's half as seen from my home: |l - home| / (|l - home| + |l - mirror(home)|) above
-     *  0.55 (|l - home|^2 more than 1.5 times |l - mirror(home)|^2). A unit's home is the tower it was built at. */
+    /** lc25: l is on the enemy's half: beyond the mirror line of the centre of our known towers (the perpendicular
+     *  bisector of that centre c and mirror(c)) by more than (W + H) / 40 tiles. lc25do compared |l - home| with
+     *  |l - mirror(home)| and missed 40% of its moppers' cleaning turns at ruins past 0.55 of the way to the enemy's
+     *  start (their home was a tower near the middle or past it); measured on those turns, this test catches 93%.
+     *  Recomputed every 10 rounds (a pass over the ruin table). */
     static boolean theirHalf(MapLocation l) {
-        MapLocation h = G.home;
-        if (h == null) return false;
-        MapLocation m = Mem.mirror(h);
-        return 2 * l.distanceSquaredTo(h) > 3 * l.distanceSquaredTo(m);
+        if (halfRound < 0 || G.round - halfRound >= 10) {
+            halfRound = G.round;
+            int sx = 0, sy = 0, n = 0;
+            for (int s = Mem.nRuin; --s >= 0; ) {
+                if (Mem.owner[s] != 1) continue;
+                MapLocation r = Mem.ruin[s];
+                sx += r.x; sy += r.y; n++;
+            }
+            MapLocation c = n > 0 ? new MapLocation(sx / n, sy / n) : G.home;
+            halfOk = false;
+            if (c != null) {
+                MapLocation m = Mem.mirror(c);
+                hvx = c.x - m.x; hvy = c.y - m.y; hsx = c.x + m.x; hsy = c.y + m.y;
+                int mg = (G.W + G.H) / 40;
+                halfThr = 4L * mg * mg * (hvx * hvx + hvy * hvy);
+                halfOk = hvx != 0 || hvy != 0;
+            }
+        }
+        if (!halfOk) return false;
+        long dot = (long) (2 * l.x - hsx) * hvx + (long) (2 * l.y - hsy) * hvy;   // 2 (l - midpoint) . (c - mirror(c))
+        return dot < 0 && dot * dot > halfThr;
     }
+    static int halfRound = -1, hvx, hvy, hsx, hsy;
+    static long halfThr;
+    static boolean halfOk;
 
     /** chips a tower keeps back so soldiers can finish towers (1000 each) */
     static int chipReserve(int towerPaint) {
