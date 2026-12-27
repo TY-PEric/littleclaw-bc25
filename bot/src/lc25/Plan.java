@@ -151,7 +151,7 @@ public class Plan {
     /** v1.10 opening module: a soldier takes the nearest free ruin (within this many steps) that no soldier of ours it
      *  can see is closer to; we had 3-4 soldiers painting each tower, Kragle and the champion 1-2 */
     static final int SPREAD_R = 30;
-    /** lc25: a ruin we already marked counts as this many steps nearer when a soldier picks its free ruin (r100, our
+    /** lc25dd: a ruin we already marked counts as this many steps nearer when a soldier picks its free ruin (r100, our
      *  half: 0.83 ruins a game had our paint and nobody on them) */
     static final int STARTED_NEARER = 6;
 
@@ -187,10 +187,21 @@ public class Plan {
      *  within r^2 20 were destroyed within 100 rounds 38% of the time (2+ units 66%), with 4+ enemy paint tiles 38%
      *  (10+ 62%), with neither 13%. A defense tower has twice the health (2000), r^2 16 range against r^2 9 (the
      *  soldiers that take our towers kite at r^2 9) and 40+20 damage against 20+10, and pays 20 chips a hit. */
-    static final int DANGER_PAINT = 4, DANGER_MIN_TOWERS = 4;
+    /** lc25dk: DANGER_UNITS 1 -> 2, and the front rule is gone (towerType). lc25dd against the champion built 2.9
+     *  defense towers a game (the champion 0.5) and they took the slots of paint towers: paint towers standing at r200
+     *  1.5 against 3.1 (towers 6-11: ours P14 M33 D39, the champion's P39 M54 D6). The 69 defense towers took 3 damage
+     *  each on average in r1-300 and killed 1.1 units each; 36 of them had no enemy unit and under 4 enemy paint
+     *  tiles within r^2 20 when built, and money towers built like that were destroyed within 100 rounds 6% of the
+     *  time (10 of 175), front ones (|P - mirror(P)| under 0.4) 10%. With 2+ enemy units at the build 5 of 8 fell, with
+     *  4-9 enemy paint tiles 3 of 12, with 1 unit 2 of 17. The champion builds 29 paint towers on the front and loses 2. */
+    /** lc25dl: DANGER_PAINT 4 -> 10. lc25dk still marked 42 defense towers in the 24 champion games; by what the marker
+     *  saw (true units within r^2 20 of it, true enemy paint within r^2 20 of the ruin): 16 with 2+ units, 11 with 10+
+     *  enemy paint, 15 with under 2 units and under 10 enemy paint (enemy paint in memory that was ours again by then).
+     *  Towers built at 10+ enemy paint: our paint towers lost 3 of 3, money 1 of 3, defense 0 of 4. */
+    static final int DANGER_PAINT = 10, DANGER_MIN_TOWERS = 4, DANGER_UNITS = 2;
 
     static boolean danger(MapLocation ru) {
-        if (Mem.nEnemyUnits > 0) return true;
+        if (Mem.nEnemyUnits >= DANGER_UNITS) return true;
         int w = G.W, h = G.H, n = 0;
         for (int dx = -4; dx <= 4; dx++) {
             int x = ru.x + dx;
@@ -231,7 +242,7 @@ public class Plan {
 
     /** n: towers standing (the defense rules as before); the mix counts our marked free ruins too (Mem.countPlanned) */
     static UnitType towerType(int n, MapLocation ru) {
-        if (!rushNow() && n >= DANGER_MIN_TOWERS && (danger(ru) || front(ru))) return UnitType.LEVEL_ONE_DEFENSE_TOWER;
+        if (!rushNow() && n >= DANGER_MIN_TOWERS && danger(ru)) return UnitType.LEVEL_ONE_DEFENSE_TOWER;   // lc25dk: no front rule
         if (threat() && n >= (TURTLE ? 3 : 6)) return UnitType.LEVEL_ONE_DEFENSE_TOWER;
         int money = Mem.countTowers(1, 1), paintT = Mem.countTowers(1, 0);
         if (rushNow()) return paintT <= money ? UnitType.LEVEL_ONE_PAINT_TOWER : UnitType.LEVEL_ONE_MONEY_TOWER;
@@ -268,8 +279,13 @@ public class Plan {
         if (G.round - ptRound >= 8) { ptRound = G.round; ptCount = Mem.countTowers(1, 0); }
         return ptCount;
     }
-    /** lc25db: patterns off the 4-grid cost repaints and pay 3 a round per paint tower: only with this many */
-    static final int SRP_FREE_PAINT_TOWERS = 3;
+    /** lc25db: patterns off the 4-grid cost repaints and pay 3 a round per paint tower: only with this many.
+     *  lc25dk: 3 -> 2, with the paint towers that used to be defense towers; at 3 the off-grid search almost never ran
+     *  (lc25dd vs the champion: paint towers standing 1.5 at r200; grid sites on our half at r150 2.3 a game, any centre
+     *  44.6; patterns done r101-200 2.3 a game against the champion's 6.5) */
+    /** lc25dm: 2 -> 1, with sites over our towers' rings allowed off the grid: a pattern pays 3 chips a round per money
+     *  tower as well, and next to our towers it is inside our area and close to where units refill */
+    static final int SRP_FREE_PAINT_TOWERS = 1;
 
     /** where a new unit is placed: the tile nearest the map center (rush: nearest the enemy's mirror of home) */
     static MapLocation spawnAim() {

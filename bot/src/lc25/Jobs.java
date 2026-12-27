@@ -149,6 +149,9 @@ public class Jobs {
             case Plan.TOWER: {
                 int s = Mem.slotAt(tgt);
                 if (s < 0 || Mem.owner[s] != 0) return "ruin taken";
+                // lc25dk (from lc25de): at 25 towers no pattern is accepted; the job comes back by itself once one of ours
+                // falls
+                if (G.rc.getNumberTowers() >= GameConstants.MAX_NUMBER_OF_TOWERS) return "tower cap";
                 if (r - since > Plan.TOWER_MAX || r - lastProgress > Plan.TOWER_STALL) {
                     Mem.blockedUntil[s] = r + Plan.TOWER_BLOCK;
                     Mem.blockDirty[s] = false;
@@ -254,7 +257,7 @@ public class Jobs {
         RobotInfo[] rs = Mem.robots;
         int rnd = G.round, bd = Plan.SPREAD_R + 1, w = G.W;
         int[] t = Mem.tile;
-        // lc25: after the opening window only a soldier at the ruin (within 2) has it. In rounds 61-150 a third of the
+        // lc25dd: after the opening window only a soldier at the ruin (within 2) has it. In rounds 61-150 a third of the
         // idle turns that had a free ruin in reach left it to a nearer teammate who was refilling, exploring, painting
         // empty tiles or on another tower (lc25dc against the champion, 146 of 451)
         boolean open = Plan.lean();
@@ -263,7 +266,7 @@ public class Jobs {
             MapLocation l = Mem.ruin[s];
             int d = G.cheb(h, l);
             if (d > Plan.SPREAD_R) continue;
-            // lc25: a ruin we already marked (started) counts as STARTED_NEARER steps nearer; the mark left of the
+            // lc25dd: a ruin we already marked (started) counts as STARTED_NEARER steps nearer; the mark left of the
             // ruin is there for every tower pattern
             int e = d;
             if (l.x > 0 && ((t[l.y * w + l.x - 1] >> 3) & 3) != 0) e -= Plan.STARTED_NEARER;

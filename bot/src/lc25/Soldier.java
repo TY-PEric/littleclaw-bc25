@@ -299,7 +299,7 @@ public class Soldier {
         }
         if (G.rc.getMoney() < 1000) {
             Jobs.progress();
-            noteLeft(ru, 0);   // lc25: a finished pattern needs no paint, only chips: no refill trip from here
+            noteLeft(ru, 0);   // lc25dd: a finished pattern needs no paint, only chips: no refill trip from here
             G.why("tower", ru, "wait chips " + G.rc.getMoney());
             if (G.here.distanceSquaredTo(ru) <= 2) Unit.settle(ru, 2);   // lc25ca: completing needs r2 2
         }
@@ -479,14 +479,20 @@ public class Soldier {
         if (score >= srpBestScore) return;
         MapLocation c = new MapLocation(cx, cy);
         for (int s = nNearRuins; --s >= 0; ) if (G.cheb(Mem.ruin[nearRuins[s]], c) <= 4) return;
-        // lc25db: off the grid, our towers' 5x5 stay whole too: over a ring the pattern needs 25 paint of marks first,
-        // and units with older marks in memory paint the ring back (lc25da: 17-23% of off-grid patterns broken by our
-        // own units within 50 rounds)
-        if (off) for (int s = nNearOwn; --s >= 0; ) if (G.cheb(Mem.ruin[nearOwn[s]], c) <= 4) return;
+        // lc25dm: off the grid too, a site may lie over one of our towers' 5x5 (marked over first, as grid sites are;
+        // lc25db kept off-grid sites 5+ from our towers). The champion completes 56% of its patterns with the unit
+        // within 3 of its own tower and never rebuilds; our own-unit breaks fell after lc25db's clash checks.
+        // lc25: but not over a money tower's ring, except at the offsets that agree with it (RING_OK): money towers
+        // are the ones we rebuild (176 of 184). lc25dm lost 5 of 75 Kragle games (f25) that lc25dl won; on those maps
+        // its off-grid patterns broke money rings 1.8 times a game and rebuilds fell 2.6 -> 1.0 (r101-200)
+        if (off) for (int s = nNearOwn; --s >= 0; ) {
+            int k = nearOwn[s];
+            if (Mem.ttype[k] == 1 && !ringOk(k, c)) return;
+        }
         if (srpSkip[cy * G.W + cx] > G.round) return;
         // lc25db: marks of another pattern in the 5x5 that disagree with this one; on the grid the marks of a tower
         // ring of ours may be marked over (buildSrp tells them apart), off the grid nothing
-        if (markClash(cx, cy) && (off || !nearOwnRing(c))) return;
+        if (markClash(cx, cy) && !nearOwnRing(c)) return;   // lc25dm: off the grid as on it
         if (!frontOk(c)) return;
         if (good == 25 && G.rc.canSenseLocation(c) && G.rc.senseMapInfo(c).isResourcePatternCenter()) {
             Mem.bbC[cy] |= 1L << cx;
@@ -508,6 +514,20 @@ public class Soldier {
             if ((((((int) (ms[y] >>> sh)) & ~pat) | (((int) (mp[y] >>> sh)) & pat)) & 31) != 0) return true;
         }
         return false;
+    }
+
+    /** lc25 (from lc25dj): [tower type 0 paint, 1 money, 2 defense][oy + 4], bit ox + 4: a resource pattern centred at
+     *  (ox, oy) from the tower agrees with the tower pattern on every shared tile (GameConstants, worked out offline) */
+    static final int[][] RING_OK = {{257, 0, 0, 0, 0, 0, 0, 0, 257}, {68, 130, 257, 0, 0, 0, 257, 130, 68},
+            {0, 68, 130, 0, 0, 0, 130, 68, 0}};
+
+    /** lc25: a pattern centred at c keeps the ring of our tower in slot s whole (always, if c is 5+ away) */
+    static boolean ringOk(int s, MapLocation c) {
+        MapLocation tw = Mem.ruin[s];
+        int ox = c.x - tw.x + 4, oy = c.y - tw.y + 4;
+        if (ox < 0 || oy < 0 || ox > 8 || oy > 8) return true;
+        int tt = Mem.ttype[s];
+        return tt >= 0 && tt <= 2 && ((RING_OK[tt][oy] >> ox) & 1) != 0;
     }
 
     static boolean nearOwnRing(MapLocation c) {

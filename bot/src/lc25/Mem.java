@@ -20,7 +20,7 @@ public class Mem {
     static int[] changed = new int[MAXR];      // round its owner, type or dirty flag last changed
     static int[] sentAt = new int[MAXR];       // newest change already told to the tower we last talked to
     static int[] blockedUntil = new int[MAXR]; // soldiers skip this ruin until then
-    static boolean[] blockDirty = new boolean[MAXR]; // lc25: that block came from leaving it for enemy paint
+    static boolean[] blockDirty = new boolean[MAXR]; // lc25dd: that block came from leaving it for enemy paint
     static MapLocation ringSite;               // v1.9 supply, step 3: a level-2 ally money tower whose ring is unfinished
     static int ringSeen;                       // round ringSite was last checked
     static int[] noRb = new int[MAXR];         // v1.9 supply: ally tower is no rebuild target until then (level 2+: never)
@@ -264,7 +264,7 @@ public class Mem {
 
     static void setDirty(int s, int d, int rnd) {
         if (s < 0 || dirty[s] == d) return;
-        // lc25: a ruin left for enemy paint is free again the moment it is seen or heard clean (an event; the block
+        // lc25dd: a ruin left for enemy paint is free again the moment it is seen or heard clean (an event; the block
         // was 20 rounds, DIRTY_BLOCK)
         if (d == 0 && blockDirty[s]) { blockDirty[s] = false; blockedUntil[s] = 0; }
         dirty[s] = d;
@@ -343,7 +343,7 @@ public class Mem {
                 int s = slotOf(l);
                 // v1.12 towers: what I know of its 5x5 says whether it is still dirty (the flag used to clear only when
                 // a mopper finished there, and nobody else went back to look)
-                // lc25: the round is refreshed only when the dirty flag was judged this turn (all 25 tiles read), or
+                // lc25dd: the round is refreshed only when the dirty flag was judged this turn (all 25 tiles read), or
                 // the ruin was a tower or unknown before. Refreshing it on every sight made a mopper's newer "clean"
                 // report look older than the soldier's stale flag, which then went on to the towers with a fresh round
                 // (defensetower (17,46): clean from r23, no soldier took it before r211)
