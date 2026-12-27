@@ -226,8 +226,12 @@ public class Soldier {
                 if (outOfReach(ru, s)) return;
                 Nav.goTo(ru);
             }
-            UnitType tt = Plan.towerType(G.rc.getNumberTowers(), Mem.countTowers(1, 1), Mem.countTowers(1, 0), ru);
-            if (G.rc.canMarkTowerPattern(tt, ru)) {
+            // lc25: marking needs r^2 2 (BUILD_TOWER_RADIUS_SQUARED), so pick the type only there. towerType's danger
+            // check reads the 69 tiles around the ruin: walking to mark cost about 2000 more than lc25ad and 14.3% of
+            // those turns ran over the limit against Kragle (lc25ad 3.1%). Same decisions, fewer bytecodes.
+            UnitType tt = G.here.distanceSquaredTo(ru) <= 2
+                    ? Plan.towerType(G.rc.getNumberTowers(), Mem.countTowers(1, 1), Mem.countTowers(1, 0), ru) : null;
+            if (tt != null && G.rc.canMarkTowerPattern(tt, ru)) {
                 G.rc.markTowerPattern(tt, ru);
                 Jobs.progress();
                 G.why("tower", ru, (badMarks ? "re-marked " : "marked ") + G.tname(tt) + Mem.typeCode(tt));
