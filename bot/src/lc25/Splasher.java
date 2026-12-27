@@ -55,6 +55,7 @@ public class Splasher {
                 break;
             }
         }
+        Unit.standOff();   // lc25 health check 3
         G.prof();
         Comms.unitReport();
     }

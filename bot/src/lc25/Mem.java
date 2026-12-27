@@ -294,7 +294,7 @@ public class Mem {
         ours5 = o;
         return e > 0 ? e : (u > 0 ? -1 : 0);
     }
-    static int ours5;   // lc25: our tiles among those the last enemyIn5 read
+    static int ours5;   // lc25dp: our tiles among those the last enemyIn5 read
 
     /** lc25do contest: empty tiles in the 5x5 around ruin c as I remember them */
     static int emptyIn5(MapLocation c) {
@@ -368,7 +368,7 @@ public class Mem {
                 // (defensetower (17,46): clean from r23, no soldier took it before r211)
                 if (s >= 0) {
                     int e = enemyIn5(l);
-                    // lc25: a free ruin's type field says whether the enemy has more of its 5x5 than we have (its
+                    // lc25dp: a free ruin's type field says whether the enemy has more of its 5x5 than we have (its
                     // site); it travels with the ruin messages (the field is unused for free ruins)
                     if (e >= 0 || owner[s] != 0 || info[s] <= 1) setRuin(s, 0, e > ours5 ? 1 : 0, 0, rnd);
                     if (e > 0) setDirty(s, 1, rnd);
@@ -441,6 +441,20 @@ public class Mem {
         return best;
     }
 
+    /** lc25: the nearest paint tower of ours (Chebyshev), whatever paint memory says it has: it makes paint every round */
+    static MapLocation nearestPaintTower() {
+        MapLocation h = G.here, best = null;
+        int bd = 99999;
+        for (int s = nRuin; --s >= 0; ) {
+            if (owner[s] != 1 || ttype[s] != 0) continue;
+            if (Jobs.nNoWay > 0 && Jobs.isNoWay(ruin[s])) continue;
+            MapLocation r = ruin[s];
+            int d = Math.max(Math.abs(r.x - h.x), Math.abs(r.y - h.y));
+            if (d < bd) { bd = d; best = r; }
+        }
+        return best;
+    }
+
     /** v1.9 supply: an ally tower low enough on paint to blow itself up and rebuild (Tower.rebuild), not flagged */
     static boolean rebuildable(int s) {
         return owner[s] == 1 && noRb[s] <= G.round && tpaint[s] < (ttype[s] == 1 ? UnitType.SOLDIER.paintCost : Plan.REBUILD_PAINT);
@@ -478,7 +492,7 @@ public class Mem {
                 if (dirty[s] != 0 && (skipClean == null || skipClean[s] <= rnd)) {
                     int dd = d;
                     if (skipClean != null && Plan.theirHalf(l)) {
-                        if (ttype[s] == 1) continue;   // lc25: the enemy's own site on its half
+                        if (ttype[s] == 1) continue;   // lc25dp: the enemy's own site on its half
                         dd += Plan.THEIR_HALF_FARTHER;
                     }
                     if (dd < bdt) { bdt = dd; dt = l; }

@@ -63,6 +63,24 @@ public class Unit {
     /** walk to ally tower t and take paint; returns false if t turned out unusable */
     static boolean refill(MapLocation t) throws GameActionException {
         if (t == null) return false;
+        // lc25: a tower in sight with too little for a trip: wait within r2 8 of it where no ally touches me, and step
+        // next to it once it holds enough (lc25dp: units queued next to dry towers, each turn the tower and the other
+        // waiters cost 1 paint apiece; 42 turns a game ended at 0 paint next to our own tower). A dry tower that can
+        // blow itself up and rebuild still wants someone next to it (Jobs: wait rebuild).
+        if (G.rc.canSenseLocation(t)) {
+            RobotInfo tw = G.rc.senseRobotAtLocation(t);
+            if (tw != null && tw.team == G.me) {
+                int s = Mem.slotAt(t);
+                if (s >= 0) Mem.tpaint[s] = tw.paintAmount;
+                int want = G.type.paintCapacity - G.rc.getPaint();
+                boolean rb = s >= 0 && G.rc.getMoney() >= Plan.REBUILD_CHIPS && Mem.rebuildable(s);
+                if (tw.paintAmount < Math.min(want, Plan.STEP_IN) && !rb) {
+                    if (G.here.distanceSquaredTo(t) > Plan.WAIT_R2) Nav.goTo(t);
+                    else settle(t, Plan.WAIT_R2);
+                    return true;
+                }
+            }
+        }
         if (G.here.distanceSquaredTo(t) > 2) Nav.goTo(t);
         if (G.rc.canSenseLocation(t)) {
             RobotInfo tw = G.rc.senseRobotAtLocation(t);
@@ -119,6 +137,18 @@ public class Unit {
      *  of every turn, two on enemy paint), our paint under it (neutral costs 1, enemy 2, moppers twice), no known
      *  enemy tower range. Moves only if strictly better. Against the champion our units ended a turn next to 0.53
      *  allies and lost 0.58 paint a turn to it; the champion's 0.25 and 0.26. About 500-1500 bytecodes. */
+    /** lc25 health check 3: a unit that has not moved this turn steps to the neighbour that loses the least paint at the
+     *  end of the turn (allies within r2 2, towers too; paint under it), no farther from its job's target than now. The
+     *  refill wait places itself (refill). Not below 3% paint: a step there slows the next one (cooldown +98%). */
+    static void standOff() throws GameActionException {
+        if (Jobs.job == Plan.REFILL || !G.rc.isMovementReady() || Clock.getBytecodesLeft() < 3000) return;
+        if (G.rc.getPaint() * 100 < 3 * G.type.paintCapacity) return;
+        MapLocation w = Jobs.tgt;
+        if (G.type == UnitType.MOPPER && Jobs.job == Plan.CLEAN && Mopper.work != null) w = Mopper.work;
+        else if (G.type == UnitType.SPLASHER && Micro.goal != null && Jobs.job != Plan.ATTACK && Jobs.job != Plan.CLEAN) w = Micro.goal;
+        settle(w, w == null ? 0 : Math.max(2, G.here.distanceSquaredTo(w)));
+    }
+
     static boolean settle(MapLocation w, int r2) throws GameActionException {
         if (!G.rc.isMovementReady() || Clock.getBytecodesLeft() < 2500) return false;
         MapLocation h = G.here;

@@ -30,6 +30,7 @@ public class Mopper {
         // lost to crowding against the champion)
         MapLocation w = Jobs.job == Plan.CLEAN ? work : (Jobs.job == Plan.MOP ? t : null);
         if (w != null && G.here.distanceSquaredTo(w) <= 2) Unit.settle(w, 2);
+        Unit.standOff();   // lc25 health check 3
         G.prof();
         Comms.unitReport();
     }

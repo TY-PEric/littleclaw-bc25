@@ -42,6 +42,7 @@ public class Soldier {
                 break;
         }
         if (Jobs.job != Plan.REFILL && Clock.getBytecodesLeft() > 1500) Unit.topUp();
+        Unit.standOff();   // lc25 health check 3
         G.prof();
         Comms.unitReport();
     }

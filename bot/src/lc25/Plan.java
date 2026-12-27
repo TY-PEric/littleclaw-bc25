@@ -69,6 +69,16 @@ public class Plan {
     static final int RING_MAX = 40, RING_CHIPS = 2000, RING_PAINT = 60, RING_ROUND = 60;
 
     // ---------------- paint ----------------
+    // lc25 health check 3: paint lost to standing. At the end of every turn the engine takes 1 paint for each ally
+    // within r2 2 (2 on enemy paint; towers count). Over r1-600 against the champion our units lost 4639 paint a game
+    // that way (0.62 a unit-turn, the champion 0.39), 869 of it next to our own towers (champion 404); they stood still
+    // 38% of their turns (champion 18%), and 42 turns a game ended at 0 paint next to our own tower (champion 1).
+    // actMin: the paint below which a unit cannot do its work (Micro.paintAny wants 25, a splash 50; moppers mop for
+    // free). Below it, with no tower known to hold paint, a soldier or splasher waits at the nearest paint tower instead
+    // of taking a job it cannot do (a MoneyTower soldier stood at an empty tile with 22 paint for 265 rounds).
+    static int actMin(UnitType t) { return t == UnitType.SOLDIER ? 25 : (t == UnitType.SPLASHER ? 50 : 0); }
+    static final int STEP_IN = 30;   // paint in the tower worth stepping next to it for (or what I still want, if less)
+    static final int WAIT_R2 = 8;    // waiting for a tower to fill: within r2 8 of it, where no ally touches me
     static int refillLo(UnitType t) { return t == UnitType.SOLDIER ? 40 : (t == UnitType.MOPPER ? 25 : 60); }
     static int refillHi(UnitType t) { return t == UnitType.SOLDIER ? 150 : (t == UnitType.MOPPER ? 80 : 250); }
     static int towerMinPaint(UnitType t) { return t == UnitType.SOLDIER ? 60 : (t == UnitType.MOPPER ? 40 : 100); }
@@ -167,13 +177,13 @@ public class Plan {
     // tiles of any enemy-started 5x5 first, and moppers and towers put our half and the middle first.
     /** a dirty ruin a soldier may take counts as this many steps farther than a clean one */
     static final int CONTEST_FARTHER = 4;
-    /** a mopper counts a dirty ruin on the enemy's half as this many steps farther; lc25: and leaves the enemy's own
+    /** a mopper counts a dirty ruin on the enemy's half as this many steps farther; lc25dp: and leaves the enemy's own
      *  sites there alone (Mem.ttype 1 on a free ruin: the enemy has more tiles of the 5x5 than we have). lc25do kept
      *  31% of the cleaning turns on the enemy's half: the closer dirty ruins of a mopper at the front were mostly the
      *  enemy's sites there (6.7 a game, against 1.8 on our half) */
     static final int THEIR_HALF_FARTHER = 12;
 
-    /** lc25: l is on the enemy's half: beyond the mirror line of the centre of our known towers (the perpendicular
+    /** lc25dp: l is on the enemy's half: beyond the mirror line of the centre of our known towers (the perpendicular
      *  bisector of that centre c and mirror(c)) by more than (W + H) / 40 tiles. lc25do compared |l - home| with
      *  |l - mirror(home)| and missed 40% of its moppers' cleaning turns at ruins past 0.55 of the way to the enemy's
      *  start (their home was a tower near the middle or past it); measured on those turns, this test catches 93%.
