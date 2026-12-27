@@ -105,6 +105,65 @@ public class Micro {
         }
     }
 
+    /** v1.3: splash the enemy paint off a ruin's 5x5 (the center with the most enemy tiles of the 5x5 within r2 2);
+     *  when memory shows none left, clear the ruin's flag */
+    static void splasherCleanRuin(MapLocation ru) throws GameActionException {
+        int w = G.W, hh = G.H;
+        int[] t = Mem.tile;
+        int enemy = 0, unknown = 0;
+        MapLocation near = null;
+        int nd = 1 << 30;
+        for (int dx = -2; dx <= 2; dx++) {
+            int x = ru.x + dx;
+            if (x < 0 || x >= w) continue;
+            for (int dy = -2; dy <= 2; dy++) {
+                int y = ru.y + dy;
+                if (y < 0 || y >= hh || (dx == 0 && dy == 0)) continue;
+                int c = t[y * w + x] & 7;
+                if (c == Mem.UNK) unknown++;
+                else if (c == Mem.ENEMY) {
+                    enemy++;
+                    int d = (x - G.here.x) * (x - G.here.x) + (y - G.here.y) * (y - G.here.y);
+                    if (d < nd) { nd = d; near = new MapLocation(x, y); }
+                }
+            }
+        }
+        if (enemy == 0 && unknown == 0) {
+            Mem.setDirty(Mem.slotAt(ru), 0, G.round);
+            Jobs.set(Plan.EXPLORE, null, "ruin cleaned");
+            return;
+        }
+        MapLocation go = near != null ? near : ru;
+        if (G.here.distanceSquaredTo(go) > 4) Nav.goTo(go);
+        if (near != null && G.rc.isActionReady() && G.rc.getPaint() >= 50) {
+            MapLocation best = null;
+            int bs = 0;
+            for (int dx = -2; dx <= 2; dx++) {
+                for (int dy = -2; dy <= 2; dy++) {
+                    if (dx * dx + dy * dy > 4) continue;
+                    MapLocation c = new MapLocation(G.here.x + dx, G.here.y + dy);
+                    if (!G.rc.canAttack(c)) continue;
+                    int sc = 0;
+                    for (int ex = -1; ex <= 1; ex++) {
+                        for (int ey = -1; ey <= 1; ey++) {
+                            int x = c.x + ex, y = c.y + ey;
+                            if (x < 0 || y < 0 || x >= w || y >= hh) continue;
+                            if (G.cheb(ru, new MapLocation(x, y)) <= 2 && (t[y * w + x] & 7) == Mem.ENEMY) sc++;
+                        }
+                    }
+                    if (sc > bs) { bs = sc; best = c; }
+                }
+            }
+            if (best != null) {
+                G.rc.attack(best, false);
+                Jobs.progress();
+                G.why("clean", ru, "splashed " + bs + " enemy tiles");
+                return;
+            }
+        }
+        G.why("clean", ru, near != null ? "enemy paint on ruin" : "going to look");
+    }
+
     // ---------------- splash where it paints the most ----------------
     static int[] vNear = new int[81], vFar = new int[81];
 

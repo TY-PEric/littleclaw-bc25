@@ -46,7 +46,8 @@ public class Plan {
 
     // timeouts (rounds)
     static final int TOWER_MAX = 150, TOWER_STALL = 40, TOWER_BLOCK = 120;
-    static final int DIRTY_WAIT = 8, DIRTY_BLOCK = 60;    // enemy paint on the pattern: wait, then post it and leave
+    static final int DIRTY_WAIT = 3, DIRTY_BLOCK = 60;    // v1.3: was 8 rounds of waiting
+    static final int REACH_STALL = 15;                    // v1.3: no step closer to the ruin in 15 rounds = out of reach
     static final int SRP_MAX = 90, SRP_STALL = 30, SRP_SKIP = 150;
     static final int SRP_MIN_PAINT = 70;   // v1.1: was 100; a pattern pays its paint back in about 15 rounds
     static final int CLEAN_MAX = 80, CLEAN_SKIP = 60;

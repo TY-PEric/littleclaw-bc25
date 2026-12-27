@@ -218,7 +218,7 @@ public class Mem {
                 int s = slotOf(l);
                 setRuin(s, 0, 0, 0, rnd);
                 int d = h.distanceSquaredTo(l);
-                if (s >= 0 && blockedUntil[s] <= rnd && d < bestR) { bestR = d; fr = l; }
+                if (s >= 0 && blockedUntil[s] <= rnd && dirty[s] == 0 && d < bestR) { bestR = d; fr = l; }
             }
         }
         nearestFreeRuin = fr;
@@ -269,7 +269,7 @@ public class Mem {
                 if (d <= 8 && n < 8) { et[n] = l; etr[n] = ttype[s] == 2 ? 16 : 9; n++; }
                 if (d < be) { be = d; e = l; }
             } else {
-                if (d < bf && blockedUntil[s] <= rnd) { bf = d; f = l; }
+                if (d < bf && blockedUntil[s] <= rnd && dirty[s] == 0) { bf = d; f = l; }
                 if (dirty[s] != 0 && d < bdt && (skipClean == null || skipClean[s] <= rnd)) { bdt = d; dt = l; }
             }
         }

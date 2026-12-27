@@ -16,6 +16,9 @@ public class Splasher {
             case Plan.ATTACK:
                 Micro.splasherHitTower(t);
                 break;
+            case Plan.CLEAN:
+                Micro.splasherCleanRuin(t);
+                break;
             default:
                 // move first, then one splash from wherever we stand (a splasher can act every 5 turns or so)
                 if (G.here.distanceSquaredTo(t) > 2) Nav.goTo(t);

@@ -96,13 +96,31 @@ public class Soldier {
 
     static final UnitType[] TOWER_TYPES = {UnitType.LEVEL_ONE_PAINT_TOWER, UnitType.LEVEL_ONE_MONEY_TOWER, UnitType.LEVEL_ONE_DEFENSE_TOWER};
 
+    // v1.3: closest we got to the ruin we are walking to, and when
+    static MapLocation reachT;
+    static int reachBest, reachR;
+
+    static boolean outOfReach(MapLocation ru, int s) {
+        int d = G.here.distanceSquaredTo(ru);
+        if (!ru.equals(reachT)) { reachT = ru; reachBest = d; reachR = G.round; return false; }
+        if (d < reachBest) { reachBest = d; reachR = G.round; return false; }
+        if (G.round - reachR <= Plan.REACH_STALL) return false;
+        if (s >= 0) Mem.blockedUntil[s] = G.round + Plan.TOWER_BLOCK;
+        G.trig[1]++;
+        Jobs.set(Plan.EXPLORE, null, "ruin out of reach");
+        return true;
+    }
+
     static void buildTower(MapLocation ru) throws GameActionException {
         patternState(ru, true);
         int s = Mem.slotAt(ru);
         if (pEnemy == 0 && pUnknown == 0) Mem.setDirty(s, 0, G.round);
         boolean badMarks = pMarked > 0 && pUnknown == 0 && !towerMarks();
         if (pMarked == 0 || badMarks) {
-            if (G.here.distanceSquaredTo(ru) > 2) Nav.goTo(ru);
+            if (G.here.distanceSquaredTo(ru) > 2) {
+                if (outOfReach(ru, s)) return;
+                Nav.goTo(ru);
+            }
             UnitType tt = Plan.towerType(G.rc.getNumberTowers(), Mem.countTowers(1, 1), Mem.countTowers(1, 0));
             if (G.rc.canMarkTowerPattern(tt, ru)) {
                 G.rc.markTowerPattern(tt, ru);

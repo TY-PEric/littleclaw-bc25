@@ -172,6 +172,8 @@ public class Jobs {
             int s = Mem.slotAt(et);
             if (s >= 0 && Plan.attackOk(G.type, Mem.ttype[s], et)) consider(Plan.ATTACK, et, 0, "enemy tower");
         }
+        MapLocation dr = Mem.knownDirty;
+        if (dr != null) consider(Plan.CLEAN, dr, Unit.typeNear(dr, 8, UnitType.SPLASHER), "ruin has enemy paint");
         consider(Plan.REPAINT, Mem.nearestEnemyPaint, 0, "enemy paint");
         consider(Plan.PAINT, Mem.nearestEmpty, 0, "empty");
     }
