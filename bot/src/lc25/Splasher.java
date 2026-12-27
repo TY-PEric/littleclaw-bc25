@@ -33,7 +33,7 @@ public class Splasher {
                 } else {
                     // nothing worth a splash in sight: the job's tile unless I am at it (a lone tile that does not
                     // reach the bar kept lc25bk splashers standing), else toward the enemy
-                    // lc25: once given up, that tile stays given up while it is the job's target: lc25cb went to the
+                    // lc25cc: once given up, that tile stays given up while it is the job's target: lc25cb went to the
                     // front from within r2 8 of it and back to it from outside, a step each way every turn (60+ turns
                     // on one spot, 3.6 such sways a game, 15k bytecodes a turn from the path restarting)
                     MapLocation f = t;
@@ -61,7 +61,7 @@ public class Splasher {
 
     /** lc25ca: where a splasher with nothing worth a splash in sight heads: the nearest known enemy tower (the pathing
      *  stops at the edge of its range, where the front usually is), else the mirror of home */
-    static MapLocation dropped;   // lc25: the job tile given up as not worth a splash
+    static MapLocation dropped;   // lc25cc: the job tile given up as not worth a splash
 
     static MapLocation front() {
         if (Mem.knownEnemy != null) return Mem.knownEnemy;

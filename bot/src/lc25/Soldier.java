@@ -5,12 +5,12 @@ import battlecode.common.*;
 /** Soldier execution: does whatever job Jobs gave it (build a tower, build a resource pattern, hit a tower,
  *  paint, explore, refill). Choosing the job is not done here. */
 public class Soldier {
-    // SRP sites we gave up on or finished: center index -> round until we skip it
+    // SRP sites we gave up on or finished: center y*W+x -> round until we skip it (lc25da: one entry per tile for the
+    // centres off the 4-grid, allocated by the first search; the engine charges an array's length)
     static int[] srpSkip;
 
     static void turn() throws GameActionException {
         Unit.start("SOL");
-        if (srpSkip == null) srpSkip = new int[G.W * G.H / 16 + 64];
         Jobs.pick();
         G.prof();
         // combined test: a new soldier's first turn ran over the limit 55-62% of the time with the economy module
@@ -233,7 +233,7 @@ public class Soldier {
             // check reads the 69 tiles around the ruin: walking to mark cost about 2000 more than lc25ad and 14.3% of
             // those turns ran over the limit against Kragle (lc25ad 3.1%). Same decisions, fewer bytecodes.
             UnitType tt = G.here.distanceSquaredTo(ru) <= 2
-                    ? Plan.towerType(G.rc.getNumberTowers(), Mem.countTowers(1, 1), Mem.countTowers(1, 0), ru) : null;
+                    ? Plan.towerType(G.rc.getNumberTowers(), ru) : null;
             if (tt != null && G.rc.canMarkTowerPattern(tt, ru)) {
                 G.rc.markTowerPattern(tt, ru);
                 Jobs.progress();
@@ -322,7 +322,7 @@ public class Soldier {
 
     // ---------------- SRP ----------------
     static int srpKey(MapLocation c) {
-        return (c.y / 4) * ((G.W + 3) / 4) + (c.x / 4);
+        return c.y * G.W + c.x;
     }
 
     static void skipSrp(MapLocation c, int rounds) {
@@ -338,10 +338,23 @@ public class Soldier {
     // 31.0 -> 25.9. Sites stay on the grid, 5+ from every ruin (rings whole), best = steps + tiles still wrong.
     static int[] nearRuins = new int[16];      // ruin slots near me that keep their zone
     static int nNearRuins;
+    static int[] nearOwn = new int[16];        // lc25: our towers near me (an off-grid pattern keeps off their 5x5)
+    static int nNearOwn;
     static int[] SRP_ROW;                       // [dy+2]: bit dx+2 set = secondary colour
     static final int[] POP5 = {0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4, 1, 2, 2, 3, 2, 3, 3, 4, 2, 3, 3, 4, 3, 4, 4, 5};
+    /** lc25da: [oy+4] bit ox+4 set = two patterns whose centres are (ox, oy) apart disagree on a shared tile. Only
+     *  offsets 0 or 4 in both axes, and (3, 4) / (4, 3), agree (GameConstants.RESOURCE_PATTERN, worked out offline) */
+    static final int[] SRP_CLASH = {108, 254, 511, 511, 238, 511, 511, 254, 108};
+    static final long GRIDX = 0x4444444444444444L;   // bits x with x % 4 == 2
+    static final int SRP_EVALS = 24;                 // off-grid centres scored per search at most
 
-    static MapLocation srpSite() throws GameActionException {
+    /** best pattern centre within 6 of me: score = steps + tiles still to paint. free (lc25da): centres off the 4-grid
+     *  too. On the 4-grid our painted ground is a ready pattern (every empty tile is painted in the grid colours), but
+     *  77% of the grid centres on our half have a wall or ruin in their 5x5 (lc25cc vs the champion, rounds 100-250):
+     *  idle soldiers had a grid site within 6 on 5% of their turns, a free one on 26%. Off-grid centres cost repaints,
+     *  so they are searched only when this soldier has no empty tile in sight (its own spread is done; lc25ae/af took
+     *  them always and coverage at round 150 fell 31.0 -> 25.9). */
+    static MapLocation srpSite(boolean free) throws GameActionException {
         MapLocation h = G.here;
         int w = G.W, hh = G.H;
         if (SRP_ROW == null) {
@@ -352,12 +365,21 @@ public class Soldier {
                 SRP_ROW[dy + 2] = m;
             }
         }
+        if (srpSkip == null) {
+            if (Clock.getBytecodesLeft() < w * hh + 6000) return null;
+            srpSkip = new int[w * hh];
+        }
         long[] bBad = Mem.bbBad, bS = Mem.bbS, bP = Mem.bbP;
         int[] row = SRP_ROW;
         nNearRuins = 0;
-        for (int s = Mem.nRuin; --s >= 0 && nNearRuins < 16; ) if (srpZone(s) && G.cheb(Mem.ruin[s], h) <= 10) nearRuins[nNearRuins++] = s;
-        MapLocation best = null;
-        int bestScore = 1 << 30;
+        nNearOwn = 0;
+        for (int s = Mem.nRuin; --s >= 0; ) {
+            if (G.cheb(Mem.ruin[s], h) > 10) continue;
+            if (srpZone(s)) { if (nNearRuins < 16) nearRuins[nNearRuins++] = s; }
+            else if (nNearOwn < 16) nearOwn[nNearOwn++] = s;
+        }
+        srpBest = null;
+        srpBestScore = 1 << 30;
         int x0 = h.x - 6, y0 = h.y - 6;
         int cxs = x0 + ((2 - x0) % 4 + 4) % 4, cys = y0 + ((2 - y0) % 4 + 4) % 4;
         for (int cy = cys; cy <= h.y + 6; cy += 4) {
@@ -367,7 +389,7 @@ public class Soldier {
                 if (cx < 2 || cx > w - 3) continue;
                 int dist = cx > h.x ? cx - h.x : h.x - cx;
                 if (dyA > dist) dist = dyA;
-                if (dist >= bestScore) continue;
+                if (dist >= srpBestScore) continue;
                 int sh = cx - 2, good = 0;
                 boolean bad = false;
                 for (int d = 5; --d >= 0; ) {
@@ -377,21 +399,158 @@ public class Soldier {
                     good += POP5[((((int) (bS[y] >>> sh)) & pat) | (((int) (bP[y] >>> sh)) & ~pat)) & 31];
                 }
                 if (bad) continue;
-                int score = dist + 25 - good;
-                if (score >= bestScore) continue;
-                MapLocation c = new MapLocation(cx, cy);
-                boolean near = false;
-                for (int s = nNearRuins; --s >= 0; ) if (G.cheb(Mem.ruin[nearRuins[s]], c) <= 4) { near = true; break; }
-                if (near) continue;
-                int key = srpKey(c);
-                if (key < srpSkip.length && srpSkip[key] > G.round) continue;
-                if (!frontOk(c)) continue;
-                if (good == 25 && G.rc.canSenseLocation(c) && G.rc.senseMapInfo(c).isResourcePatternCenter()) { skipSrp(c, Plan.SRP_RECHECK); continue; }
-                bestScore = score;
-                best = c;
+                offer(cx, cy, dist + 25 - good, good, false);
             }
         }
-        return best;
+        if (!free || srpBestScore <= 3) return srpBest;
+        // lc25da: off-grid pass, rows nearest first (0, 1, -1, 2, -2, ...) and columns nearest first, so the
+        // distance bound cuts the search short
+        int evals = 0;
+        rows:
+        for (int k = 0; k <= 12; k++) {
+            int dy = (k & 1) == 1 ? (k + 1) >> 1 : -(k >> 1);
+            int ady = dy < 0 ? -dy : dy;
+            if (ady >= srpBestScore) break;
+            int cy = h.y + dy;
+            if (cy < 2 || cy > hh - 3) continue;
+            long b5 = bBad[cy - 2] | bBad[cy - 1] | bBad[cy] | bBad[cy + 1] | bBad[cy + 2];
+            long ok = ~(b5 | (b5 >>> 1) | (b5 >>> 2) | (b5 << 1) | (b5 << 2));
+            if ((cy & 3) == 2) ok &= ~GRIDX;   // scored above
+            int reach = srpBestScore - 1;
+            if (reach > 6) reach = 6;
+            int xl = h.x - reach, xr = h.x + reach;
+            if (xl < 2) xl = 2;
+            if (xr > w - 3) xr = w - 3;
+            if (xl > xr) continue;
+            ok &= (-1L >>> (63 - xr)) & (-1L << xl);
+            if (ok == 0) continue;
+            for (int j = 0; j <= 2 * reach; j++) {
+                int dx = (j & 1) == 1 ? (j + 1) >> 1 : -(j >> 1);
+                int adx = dx < 0 ? -dx : dx;
+                int dist = adx > ady ? adx : ady;
+                if (dist >= srpBestScore) {
+                    if (adx >= srpBestScore) break;
+                    continue;
+                }
+                int cx = h.x + dx;
+                if (cx < xl || cx > xr || ((ok >>> cx) & 1) == 0) continue;
+                if (++evals > SRP_EVALS || Clock.getBytecodesLeft() < 4000) break rows;
+                int sh = cx - 2, good = 0;
+                for (int d = 5; --d >= 0; ) {
+                    int y = cy - 2 + d, pat = row[d];
+                    good += POP5[((((int) (bS[y] >>> sh)) & pat) | (((int) (bP[y] >>> sh)) & ~pat)) & 31];
+                }
+                offer(cx, cy, dist + 25 - good, good, true);
+            }
+        }
+        return srpBest;
+    }
+
+    static MapLocation srpBest;
+    static int srpBestScore;
+
+    /** keep centre (cx, cy) as the best site if it beats it and passes the slower checks */
+    static void offer(int cx, int cy, int score, int good, boolean off) throws GameActionException {
+        if (score >= srpBestScore) return;
+        MapLocation c = new MapLocation(cx, cy);
+        for (int s = nNearRuins; --s >= 0; ) if (G.cheb(Mem.ruin[nearRuins[s]], c) <= 4) return;
+        // lc25: off the grid, our towers' 5x5 stay whole too: over a ring the pattern needs 25 paint of marks first,
+        // and units with older marks in memory paint the ring back (lc25da: 17-23% of off-grid patterns broken by our
+        // own units within 50 rounds)
+        if (off) for (int s = nNearOwn; --s >= 0; ) if (G.cheb(Mem.ruin[nearOwn[s]], c) <= 4) return;
+        if (srpSkip[cy * G.W + cx] > G.round) return;
+        // lc25: marks of another pattern in the 5x5 that disagree with this one; on the grid the marks of a tower
+        // ring of ours may be marked over (buildSrp tells them apart), off the grid nothing
+        if (markClash(cx, cy) && (off || !nearOwnRing(c))) return;
+        if (!frontOk(c)) return;
+        if (good == 25 && G.rc.canSenseLocation(c) && G.rc.senseMapInfo(c).isResourcePatternCenter()) {
+            Mem.bbC[cy] |= 1L << cx;
+            skipSrp(c, Plan.SRP_RECHECK);
+            return;
+        }
+        if (clashes(c)) return;
+        srpBestScore = score;
+        srpBest = c;
+    }
+
+    /** lc25: a remembered mark in the 5x5 around (cx, cy) disagrees with the resource pattern there */
+    static boolean markClash(int cx, int cy) {
+        long[] ms = Mem.bbMS, mp = Mem.bbMP;
+        int[] row = SRP_ROW;
+        int sh = cx - 2;
+        for (int d = 5; --d >= 0; ) {
+            int y = cy - 2 + d, pat = row[d];
+            if ((((((int) (ms[y] >>> sh)) & ~pat) | (((int) (mp[y] >>> sh)) & pat)) & 31) != 0) return true;
+        }
+        return false;
+    }
+
+    static boolean nearOwnRing(MapLocation c) {
+        for (int s = nNearOwn; --s >= 0; ) if (G.cheb(Mem.ruin[nearOwn[s]], c) <= 4) return true;
+        return false;
+    }
+
+    /** lc25: before the first paint or mark at a site, every tile of ours in sight at a clashing offset that has a
+     *  centre's colour is sensed for an active centre: the scan reads centres only on some turns, so a pattern done a
+     *  round ago or one this unit never stood next to is in no memory (lc25da BatSignal: a pattern done in round 90
+     *  was marked over in round 91 at one tile's offset). About 1500 bytecodes once a site. */
+    static MapLocation srpSafeSite;
+    static boolean srpSafe(MapLocation c) throws GameActionException {
+        if (c.equals(srpSafeSite)) return true;
+        int cx = c.x, cy = c.y, hh = G.H;
+        long[] cen = ((Mem.PAT_SRP >> 12) & 1) != 0 ? Mem.bbS : Mem.bbP;
+        for (int dy = -4; dy <= 4; dy++) {
+            int y = cy + dy;
+            if (y < 0 || y >= hh) continue;
+            long r = cen[y];
+            int m = (int) ((cx >= 4 ? r >>> (cx - 4) : r << (4 - cx)) & 511) & SRP_CLASH[dy + 4];
+            for (int x = cx - 4; m != 0; x++, m >>>= 1) {
+                if ((m & 1) == 0) continue;
+                MapLocation l = new MapLocation(x, y);
+                if (G.rc.canSenseLocation(l) && G.rc.senseMapInfo(l).isResourcePatternCenter()) {
+                    Mem.bbC[y] |= 1L << x;
+                    return false;
+                }
+            }
+        }
+        srpSafeSite = c;
+        return true;
+    }
+
+    /** lc25: tile (x, y) lies in the 5x5 of an active pattern of ours this unit has seen */
+    static boolean inActiveSrp(int x, int y) {
+        long[] bc = Mem.bbC;
+        int y0 = y - 2, y1 = y + 2;
+        if (y0 < 0) y0 = 0;
+        if (y1 >= G.H) y1 = G.H - 1;
+        long m = x >= 2 ? 31L << (x - 2) : 31L >>> (2 - x);
+        for (int yy = y0; yy <= y1; yy++) if ((bc[yy] & m) != 0) return true;
+        return false;
+    }
+
+    /** lc25da: an active pattern of ours (as far as this unit has seen) within 4 of c at an offset whose shared tiles
+     *  disagree with c's; one in sight that turns out gone is forgotten */
+    static boolean clashes(MapLocation c) throws GameActionException {
+        long[] bc = Mem.bbC;
+        int cx = c.x, cy = c.y, hh = G.H;
+        for (int dy = -4; dy <= 4; dy++) {
+            int y = cy + dy;
+            if (y < 0 || y >= hh) continue;
+            long r = bc[y];
+            if (r == 0) continue;
+            int m = (int) ((cx >= 4 ? r >>> (cx - 4) : r << (4 - cx)) & 511) & SRP_CLASH[dy + 4];
+            if (m == 0) continue;
+            for (int ox = -4; ox <= 4; ox++) {
+                if (((m >> (ox + 4)) & 1) == 0) continue;
+                MapLocation l = new MapLocation(cx + ox, y);
+                if (G.rc.canSenseLocation(l) && !G.rc.senseMapInfo(l).isResourcePatternCenter()) {
+                    bc[y] &= ~(1L << l.x);
+                    continue;
+                }
+                return true;
+            }
+        }
+        return false;
     }
 
     /** v1.13 economy: free ruins (we may build there) and enemy towers keep a 5-tile zone free of pattern centres;
@@ -422,6 +581,7 @@ public class Soldier {
 
     static void buildSrp(MapLocation c) throws GameActionException {
         if (G.rc.canSenseLocation(c) && G.rc.senseMapInfo(c).isResourcePatternCenter()) {
+            Mem.bbC[c.y] |= 1L << c.x;
             skipSrp(c, Plan.SRP_RECHECK);
             Jobs.set(Plan.EXPLORE, null, "srp active");
             return;
@@ -438,15 +598,26 @@ public class Soldier {
         MapLocation next = null;
         boolean nextSec = false;
         int bd = 1 << 30, wrong = 0, enemy = 0, unk = 0, marked = 0;
-        boolean clash = false;
+        boolean clash = false, foreign = false;
+        // lc25: our towers whose 5x5 overlaps the site: their ring marks may be marked over, any other mark that
+        // disagrees belongs to another pattern (lc25da marked over those too)
+        MapLocation o1 = null, o2 = null;
+        for (int s = Mem.nRuin; --s >= 0; ) {
+            if (Mem.owner[s] != 1 || G.cheb(Mem.ruin[s], c) > 4) continue;
+            if (o1 == null) o1 = Mem.ruin[s];
+            else o2 = Mem.ruin[s];
+        }
         for (int dx = -2; dx <= 2; dx++) {
             int x = c.x + dx;
             for (int dy = -2; dy <= 2; dy++) {
                 int y = c.y + dy;
                 int v = t[y * w + x], code = v & 7, mk = (v >> 3) & 3;
                 if (mk != 0) {
-                    if ((mk == 2) != (((Mem.PAT_SRP >> ((dx + 2) * 5 + (dy + 2))) & 1) != 0)) clash = true;
-                    else marked++;
+                    if ((mk == 2) != (((Mem.PAT_SRP >> ((dx + 2) * 5 + (dy + 2))) & 1) != 0)) {
+                        clash = true;
+                        if ((o1 == null || Math.abs(x - o1.x) > 2 || Math.abs(y - o1.y) > 2)
+                                && (o2 == null || Math.abs(x - o2.x) > 2 || Math.abs(y - o2.y) > 2)) foreign = true;
+                    } else marked++;
                 }
                 if (code == Mem.UNK) { unk++; continue; }
                 if (code == Mem.ENEMY) { enemy++; continue; }
@@ -460,6 +631,10 @@ public class Soldier {
             }
         }
         if (enemy > 0) { skipSrp(c, 100); Jobs.set(Plan.EXPLORE, null, "srp has enemy paint"); return; }
+        if (foreign) { skipSrp(c, Plan.SRP_SKIP); Jobs.set(Plan.EXPLORE, null, "srp marks of another pattern"); return; }
+        // lc25da: repainting must not break an active pattern of ours that shares tiles at a clashing offset (one
+        // seen since the site was picked); lc25: sensed once a site, and before marks too
+        if ((wrong > 0 || clash) && (!srpSafe(c) || clashes(c))) { skipSrp(c, Plan.SRP_SKIP); Jobs.set(Plan.EXPLORE, null, "srp clashes with a pattern"); return; }
         if (!clash && marked < 25) {
             // v1.13b: over one of our towers' 5x5 the unmarked ring tiles get painted back by ring repair and the home
             // ring job: mark it too
@@ -489,6 +664,7 @@ public class Soldier {
         if (unk > 0 || G.here.distanceSquaredTo(c) > 8) Nav.goTo(c);
         if (G.rc.canCompleteResourcePattern(c)) {
             G.rc.completeResourcePattern(c);
+            Mem.bbC[c.y] |= 1L << c.x;
             skipSrp(c, Plan.SRP_RECHECK);
             Jobs.set(Plan.EXPLORE, null, "srp done " + c.x + "," + c.y);
             return;

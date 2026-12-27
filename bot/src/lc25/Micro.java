@@ -429,6 +429,9 @@ public class Micro {
                 if (mk != 0) {
                     int want = mk == 2 ? Mem.ALLY_S : Mem.ALLY_P;
                     if (code == want || code == Mem.ENEMY || code == Mem.UNK) continue;
+                    // lc25: a mark (often an old one in memory) against our paint inside an active pattern of ours:
+                    // leave it (lc25da: most patterns our own units broke were repainted here by passing soldiers)
+                    if (code != Mem.EMPTY && Soldier.inActiveSrp(x, y)) continue;
                     s = d;
                     sec = mk == 2;
                 } else if (code == Mem.EMPTY && !lean) {
@@ -455,7 +458,7 @@ public class Micro {
                     int s = (v >> 5) - 1;
                     if (s < 0) continue;
                     int o = Mem.owner[s], pat;
-                    if (o == 0) pat = Mem.PAT_MONEY;
+                    if (o == 0) pat = Plan.expectPat();   // lc25da: the type the next tower will likely take
                     else if (o == 1) { int tt = Mem.ttype[s]; pat = tt == 0 ? Mem.PAT_PAINT : (tt == 1 ? Mem.PAT_MONEY : Mem.PAT_DEF); }
                     else break search;
                     bestSec = ((pat >> ((2 - dx) * 5 + (2 - dy))) & 1) != 0;   // the tile is at (-dx, -dy) from the ruin
@@ -464,6 +467,18 @@ public class Micro {
             }
         }
         if (best != null && G.rc.canAttack(best)) {
+            // lc25: memory of a tile outside this turn's small scan can be a turn old: look again before painting
+            // (lc25da: 4 new patterns had a tile repainted by a soldier that still thought it empty or unmarked)
+            if (h.distanceSquaredTo(best) > Mem.scanR2 || Mem.scanRound != G.round) {
+                MapInfo mi = G.rc.senseMapInfo(best);
+                PaintType p = mi.getPaint();
+                if (bs >= 100) { if (p != PaintType.EMPTY) return; }
+                else {
+                    PaintType m = mi.getMark();
+                    if (m == PaintType.EMPTY || m == p || p.isEnemy()) return;
+                    bestSec = m == PaintType.ALLY_SECONDARY;
+                }
+            }
             G.rc.attack(best, bestSec);
             Mem.setCode(best, bestSec ? Mem.ALLY_S : Mem.ALLY_P);
         }

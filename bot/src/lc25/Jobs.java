@@ -39,7 +39,7 @@ public class Jobs {
         return j == Plan.TOWER || j == Plan.SRP || j == Plan.ATTACK || j == Plan.CLEAN || j == Plan.RING;
     }
 
-    // lc25: targets the pathing went round with both hands without reaching (Nav.unreachable): the job ends and they
+    // lc25cc: targets the pathing went round with both hands without reaching (Nav.unreachable): the job ends and they
     // are skipped until memory learns a new wall or a tower changes hands (an event, not a timer). lc25cb kept such
     // jobs: explore, refill and clean targets behind walls and tower ranges parked units for 50-200 turns.
     static MapLocation[] noWay = new MapLocation[4];
@@ -219,9 +219,15 @@ public class Jobs {
             }
         }
         boolean lean = Plan.lean();
-        if (r > 30 && !lean && r != G.spawnRound && paint >= Plan.SRP_MIN_PAINT && (r + G.id) % 2 == 0
+        // lc25da: on the turns with the small scan. On the full-scan turns (the other parity) the gate below let the
+        // search run on 31% of idle soldiers' turns (7000 bytecodes left on average), on these 95% (11900 left)
+        if (r > 30 && !lean && r != G.spawnRound && paint >= Plan.SRP_MIN_PAINT && (r + G.id) % 2 == 1
                 && Plan.value(Plan.SRP, G.type) > 0 && Clock.getBytecodesLeft() > 8000) {   // v1.13: search is ~2900 now (9000 blocked 31% of tries)
-            consider(Plan.SRP, Soldier.srpSite(), 0, "srp site");
+            // lc25da: off the 4-grid too once no empty tile is in sight (Soldier.srpSite)
+            // lc25: and once we have SRP_FREE_PAINT_TOWERS paint towers
+            // lc25: a site off the grid weighs as one soldier's crowding less (repaints; tower jobs first)
+            MapLocation ss = Soldier.srpSite(Mem.nearestEmpty == null && Plan.paintTowers() >= Plan.SRP_FREE_PAINT_TOWERS);
+            if (ss != null) consider(Plan.SRP, ss, (ss.x & 3) == 2 && (ss.y & 3) == 2 ? 0 : 1, "srp site");
         }
         MapLocation et = Mem.nearestEnemyTower != null ? Mem.nearestEnemyTower.location : Mem.knownEnemy;
         if (et != null) {

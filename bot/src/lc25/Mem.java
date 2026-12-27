@@ -39,9 +39,16 @@ public class Mem {
     // resource pattern search reads 13 rows instead of 169 tiles: not usable for a pattern (unknown, wall, ruin, enemy
     // paint), our secondary / primary paint, our secondary / primary marks
     static long[] bbBad, bbE, bbS, bbP;   // bbE: enemy paint (v1.13b front window)
-    static int towerVer;                  // lc25: count of ruins whose owner changed in memory (Jobs.noWay retries on news)
+    static int towerVer;                  // lc25cc: count of ruins whose owner changed in memory (Jobs.noWay retries on news)
     static int wallVer;                   // lc25be: count of walls and ruins learnt (the pathing re-checks its path on a change)
     static long[] bbWall;                 // lc25be: walls and ruins (never change back), for the pathing's local BFS
+    // lc25da economy: centres of our active resource patterns this unit has seen (set when seen, cleared when a check
+    // finds one gone), so a new pattern off the 4-grid never repaints tiles of an active one at a clashing offset
+    static long[] bbC;
+    // lc25: our marks as bit rows (secondary / primary), kept in step with tile[] by the scan, so a pattern site is
+    // checked against other patterns' marks in 5 rows (lc25da: 40 of the 48 patterns our own units broke were marked
+    // over by a new pattern at a clashing offset, and passing soldiers painted the tiles to the new marks)
+    static long[] bbMS, bbMP;
 
     /** v1.13c: only the boards whose bit changes (rewriting all six cost about 80 bytecodes a tile: a new soldier's first
      *  scan of ~69 unknown tiles put 69% of first turns over the limit, lc25ad 9%) */
@@ -75,7 +82,7 @@ public class Mem {
         tile = new int[G.W * G.H];
         int hh = G.H;
         long all = G.W >= 64 ? -1L : (1L << G.W) - 1;
-        bbBad = new long[hh]; bbE = new long[hh]; bbS = new long[hh]; bbP = new long[hh]; bbWall = new long[hh];
+        bbBad = new long[hh]; bbE = new long[hh]; bbS = new long[hh]; bbP = new long[hh]; bbWall = new long[hh]; bbC = new long[hh]; bbMS = new long[hh]; bbMP = new long[hh];
         for (int y = hh; --y >= 0; ) bbBad[y] = all;
         CW = (G.W + 4) / 5;
         CH = (G.H + 4) / 5;
@@ -123,6 +130,10 @@ public class Mem {
         int ne = 0, nm = 0, bestE = 9999, bestM = 9999;
         MapLocation e = null, m = null;
         boolean first = G.round == G.spawnRound;
+        // lc25da: soldiers look for our pattern centres every fourth turn, and every turn while on a pattern job
+        // (about 4 bytecodes a tile of our paint)
+        boolean doC = !first && G.type == UnitType.SOLDIER && (Jobs.job == Plan.SRP || ((G.round + G.id) & 3) == 0);
+        long[] bc = bbC;
         for (int k = infos.length; --k >= 0; ) {
             MapInfo mi = infos[k];
             MapLocation l = mi.getMapLocation();
@@ -140,11 +151,19 @@ public class Mem {
                 else if (p == PaintType.ALLY_SECONDARY) c = ALLY_S;
                 else c = ENEMY;
             }
+            if (doC && (c == ALLY_P || c == ALLY_S) && mi.isResourcePatternCenter()) bc[l.y] |= 1L << l.x;
             PaintType mk = mi.getMark();
             int mb = mk == PaintType.EMPTY ? 0 : (mk == PaintType.ALLY_SECONDARY ? 16 : 8);
             int nv = (old & ~31) | c | mb;
             if (nv != old) {
                 t[i] = nv;
+                if (((nv ^ old) & 24) != 0) {
+                    long bit = 1L << l.x;
+                    int y = l.y;
+                    if (mb == 16) { bbMS[y] |= bit; bbMP[y] &= ~bit; }
+                    else if (mb == 8) { bbMP[y] |= bit; bbMS[y] &= ~bit; }
+                    else { bbMS[y] &= ~bit; bbMP[y] &= ~bit; }
+                }
                 if (oc == UNK) {
                     // v1.13c: unknown before: its bbBad bit is set (init), the others clear; inline (the call cost ~55 a
                     // tile, and a new unit sees 60-70 unknown tiles, most of them our paint)
@@ -378,7 +397,7 @@ public class Mem {
         boolean rich = G.rc.getMoney() >= Plan.REBUILD_CHIPS;
         for (int s = nRuin; --s >= 0; ) {
             if (owner[s] != 1) continue;
-            if (Jobs.nNoWay > 0 && Jobs.isNoWay(ruin[s])) continue;   // lc25
+            if (Jobs.nNoWay > 0 && Jobs.isNoWay(ruin[s])) continue;   // lc25cc
             int tp = tpaint[s], extra = 0;
             // v1.9 supply: a dry tower we can rebuild gives a fresh 500 as soon as someone stands next to it
             if (tp < minPaint) {
@@ -573,6 +592,29 @@ public class Mem {
     static boolean mineSide(MapLocation m) {
         MapLocation home = G.home != null ? G.home : G.here, mh = mirror(home);
         return m.distanceSquaredTo(home) <= m.distanceSquaredTo(mh);
+    }
+
+    /** lc25: our free ruins already marked, by type. A soldier marks a ruin when it starts on it, often 40-80 rounds
+     *  before the tower stands (lc25da: towers 6-8 were marked with 2-5 towers standing, so the type rule saw a low
+     *  count and gave money towers). The mark 1 left of the ruin is secondary only for a defense tower, the one 2 left
+     *  and 2 up only for a paint tower (GameConstants tower patterns). */
+    static int plM, plP, plD;
+
+    static void countPlanned(MapLocation except) {
+        int m = 0, p = 0, d = 0, w = G.W, h2 = G.H - 2;
+        int[] t = tile;
+        for (int s = nRuin; --s >= 0; ) {
+            if (owner[s] != 0) continue;
+            MapLocation r = ruin[s];
+            int x = r.x, y = r.y;
+            if (x < 2 || y < 2 || x >= w - 2 || y >= h2 || r.equals(except)) continue;
+            int mk = (t[y * w + x - 1] >> 3) & 3;
+            if (mk == 0) continue;
+            if (mk == 2) d++;
+            else if (((t[(y - 2) * w + x - 2] >> 3) & 3) == 2) p++;
+            else m++;
+        }
+        plM = m; plP = p; plD = d;
     }
 
     static int countTowers(int ow, int tt) {

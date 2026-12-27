@@ -169,6 +169,10 @@ public class Plan {
         int cost = t.getNextLevel().moneyCost;
         int reserve = (G.round > 60 && G.rc.getNumberTowers() < 25) ? 1000 : 0;
         if (rushNow()) return chips >= cost + reserve + UPGRADE_SURPLUS;
+        // lc25da economy: a paint tower turns idle chips into paint (5 more a round per level, and 500 more health):
+        // upgrade once the chips also cover the next tower and a rebuild. lc25cc never upgraded (7000 floor, chips
+        // median 1100-1500); the champion upgraded 5.3 times in rounds 101-300.
+        if (t.getBaseType() == UnitType.LEVEL_ONE_PAINT_TOWER) return chips >= cost + reserve + REBUILD_CHIPS;
         return chips >= Math.max(UPGRADE_CHIPS, cost + reserve + UPGRADE_SURPLUS);
     }
 
@@ -222,16 +226,47 @@ public class Plan {
         return true;
     }
 
-    static UnitType towerType(int n, int money, int paintT, MapLocation ru) {
+    /** n: towers standing (the defense rules as before); the mix counts our marked free ruins too (Mem.countPlanned) */
+    static UnitType towerType(int n, MapLocation ru) {
         if (!rushNow() && n >= DANGER_MIN_TOWERS && (danger(ru) || front(ru))) return UnitType.LEVEL_ONE_DEFENSE_TOWER;
         if (threat() && n >= (TURTLE ? 3 : 6)) return UnitType.LEVEL_ONE_DEFENSE_TOWER;
+        int money = Mem.countTowers(1, 1), paintT = Mem.countTowers(1, 0);
         if (rushNow()) return paintT <= money ? UnitType.LEVEL_ONE_PAINT_TOWER : UnitType.LEVEL_ONE_MONEY_TOWER;
-        // v1.5 (economy group 2): the first four new towers are money towers (early paint is the 500 every new tower
-        // brings, not paint-tower output), then paint, paint, money repeating. Empty towers get rebuilt (Tower.rebuild).
-        int b = n - 2;
-        if (b < 4) return UnitType.LEVEL_ONE_MONEY_TOWER;
-        return (b - 4) % 3 == 2 ? UnitType.LEVEL_ONE_MONEY_TOWER : UnitType.LEVEL_ONE_PAINT_TOWER;
+        Mem.countPlanned(ru);
+        return paintNext(n + Mem.plM + Mem.plP + Mem.plD, money + Mem.plM, paintT + Mem.plP)
+                ? UnitType.LEVEL_ONE_PAINT_TOWER : UnitType.LEVEL_ONE_MONEY_TOWER;
     }
+
+    /** lc25da economy: the first four new towers are money towers (early paint is the 500 every new tower brings), then
+     *  whichever is short: paint towers up to two thirds of the money towers. v1.5 cycled money, money, money, money,
+     *  paint, paint, money by the tower count at marking time; towers marked together all saw a low count, so towers
+     *  5-8 came out money or defense (lc25cc vs the champion: 1 new paint tower in 24 games by tower 7, the champion 12)
+     *  and we had 1.8 paint towers at round 200 against 3.8. Each paint tower also takes 3 more a round per pattern. */
+    static boolean paintNext(int n, int money, int paintT) {
+        return n >= 6 && 3 * paintT < 2 * money;
+    }
+
+    /** lc25da: the pattern an empty tile in a free ruin's 5x5 is painted for ahead of marking (the next tower's type
+     *  without the danger and front checks, which read 69 tiles); cached for the round */
+    static int expRound = -100, expPat;
+    static int expectPat() {
+        if (G.round - expRound >= 8) {
+            expRound = G.round;
+            Mem.countPlanned(null);
+            expPat = paintNext(G.rc.getNumberTowers() + Mem.plM + Mem.plP + Mem.plD, Mem.countTowers(1, 1) + Mem.plM,
+                    Mem.countTowers(1, 0) + Mem.plP) ? Mem.PAT_PAINT : Mem.PAT_MONEY;
+        }
+        return expPat;
+    }
+
+    /** lc25: our paint towers as this unit knows them, recounted every 8 rounds */
+    static int ptRound = -100, ptCount;
+    static int paintTowers() {
+        if (G.round - ptRound >= 8) { ptRound = G.round; ptCount = Mem.countTowers(1, 0); }
+        return ptCount;
+    }
+    /** lc25: patterns off the 4-grid cost repaints and pay 3 a round per paint tower: only with this many */
+    static final int SRP_FREE_PAINT_TOWERS = 3;
 
     /** where a new unit is placed: the tile nearest the map center (rush: nearest the enemy's mirror of home) */
     static MapLocation spawnAim() {

@@ -89,7 +89,7 @@ public class Nav {
         return false;
     }
 
-    /** lc25: a kept-out tower range holds both (x, y) and the destination */
+    /** lc25cc: a kept-out tower range holds both (x, y) and the destination */
     static boolean edgeOfDest(int x, int y) {
         int tx = dest.x, ty = dest.y;
         for (int k = nAvoid; --k >= 0; ) {
@@ -293,7 +293,7 @@ public class Nav {
             if (b >= 0) { push(cx + DX[b], cy + DY[b], -1); return true; }
             int sx = cx + DX[d], sy = cy + DY[d];
             // as near as the tower lets us, when the destination is inside the range that keeps us out; any other
-            // range across the straight line is gone round like a wall (lc25: lc25cb stopped at every range's edge,
+            // range across the straight line is gone round like a wall (lc25cc: lc25cb stopped at every range's edge,
             // so a target behind a tower's range parked units there for good, 50-200 turns on Castle and Portal)
             if (nAvoid > 0 && !wall(sx, sy) && avoid(sx, sy) && edgeOfDest(sx, sy)) { atEdge = true; return false; }
             // a new wall: trying both hands costs up to ~5000 bytecodes, so on a heavy turn stop here and try on a
