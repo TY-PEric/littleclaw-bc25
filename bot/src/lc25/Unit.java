@@ -86,7 +86,7 @@ public class Unit {
 
     static int[] sax = new int[16], say = new int[16];
 
-    /** lc25: a unit that would stand still this turn picks the best of here and the 8 tiles around it: its work at
+    /** lc25ca: a unit that would stand still this turn picks the best of here and the 8 tiles around it: its work at
      *  w stays within r2 (w null: anywhere), fewer allies within r2 2 (units and towers: each costs a paint at the end
      *  of every turn, two on enemy paint), our paint under it (neutral costs 1, enemy 2, moppers twice), no known
      *  enemy tower range. Moves only if strictly better. Against the champion our units ended a turn next to 0.53

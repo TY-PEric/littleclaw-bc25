@@ -149,6 +149,7 @@ public class Micro {
         }
         MapLocation go = ne > 0 ? new MapLocation(nx, ny) : ru;
         if (G.here.distanceSquaredTo(go) > 4) Nav.goTo(go);
+        else if (!G.rc.isActionReady() && ne > 0) Unit.settle(go, 4);   // lc25cb: cooling at the ruin: the side with fewer allies
         if (ne > 0 && G.rc.isActionReady() && G.rc.getPaint() >= 50) {
             int mx = G.here.x, my = G.here.y;
             int[] sc = new int[25];   // centers at (mx + i - 2, my + j - 2), index i * 5 + j
@@ -181,7 +182,7 @@ public class Micro {
         G.why("clean", ru, ne > 0 ? "enemy paint on ruin" : "going to look");
     }
 
-    // ---------------- lc25: where to splash next ----------------
+    // ---------------- lc25ca: where to splash next ----------------
     // A splash comes every 5 turns (action cooldown 50) and the move cooldown is 10: a splasher can walk 4 tiles between
     // two splashes. lc25bk walked to the nearest single empty or enemy tile, stopped within r2 2 of it and, when the
     // tiles around it did not reach splash(7), stood there: 37% of its turns doing nothing (the champion's 2%), 164
@@ -225,6 +226,10 @@ public class Micro {
             if (v <= bs) continue;
             if ((((S[i - 1] | S[i] | S[i + 1]) >>> x) & 7) != 0 || (((S[i - 2] | S[i + 2]) >>> (x + 1)) & 1) != 0
                     || (((S[i] << 1) >>> x) & 1) != 0 || ((S[i] >>> (x + 3)) & 1) != 0) continue;
+            // lc25cb: the bit count is an upper bound; score the 13 tiles the way splash() will (our marked tiles -3:
+            // a tower pattern being painted drew lc25ca splashers that then would not splash there)
+            v = exactScore(x, y) - GPEN[k];
+            if (v <= bs) continue;
             MapLocation c = new MapLocation(x, y);
             if (Mem.net > 0 && Nav.inTowerRange(c)) continue;
             bs = v;
@@ -232,6 +237,25 @@ public class Micro {
         }
         goal = best;
         return best;
+    }
+
+    static final int[] SDX = {2, -2, 0, 0, 0, 1, -1, 0, 0, 1, 1, -1, -1};
+    static final int[] SDY = {0, 0, 2, -2, 0, 0, 0, 1, -1, 1, -1, 1, -1};
+
+    /** lc25cb: splash()'s score of a center from memory (no enemy tower bonus: goals stay out of tower range) */
+    static int exactScore(int x, int y) {
+        int[] t = Mem.tile;
+        int W = G.W, H = G.H, s = 0;
+        for (int k = 13; --k >= 0; ) {
+            int px = x + SDX[k], py = y + SDY[k];
+            if (px < 0 || py < 0 || px >= W || py >= H) continue;
+            int v = t[py * W + px], code = v & 7;
+            if (code == Mem.ALLY_S) return -1000;
+            if (((v >> 3) & 3) != 0 && code != Mem.ENEMY) s -= 3;
+            else if (code == Mem.EMPTY) s++;
+            else if (code == Mem.ENEMY && k >= 4) s += 3;
+        }
+        return s;
     }
 
     // ---------------- splash where it paints the most ----------------

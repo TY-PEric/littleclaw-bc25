@@ -39,9 +39,35 @@ public class Jobs {
         return j == Plan.TOWER || j == Plan.SRP || j == Plan.ATTACK || j == Plan.CLEAN || j == Plan.RING;
     }
 
+    // lc25: targets the pathing went round with both hands without reaching (Nav.unreachable): the job ends and they
+    // are skipped until memory learns a new wall or a tower changes hands (an event, not a timer). lc25cb kept such
+    // jobs: explore, refill and clean targets behind walls and tower ranges parked units for 50-200 turns.
+    static MapLocation[] noWay = new MapLocation[4];
+    static int nNoWay, noWayVer = -1, noWayNext;
+
+    static boolean isNoWay(MapLocation t) {
+        if (nNoWay == 0 || t == null) return false;
+        if (noWayVer != Mem.wallVer + Mem.towerVer) { nNoWay = 0; return false; }
+        for (int k = nNoWay; --k >= 0; ) if (G.cheb(noWay[k], t) <= 2) return true;
+        return false;
+    }
+
+    static void addNoWay(MapLocation t) {
+        int v = Mem.wallVer + Mem.towerVer;
+        if (noWayVer != v) { nNoWay = 0; noWayVer = v; }
+        if (nNoWay < 4) noWay[nNoWay++] = t;
+        else { noWay[noWayNext] = t; noWayNext = (noWayNext + 1) & 3; }
+    }
+
     static void pick() throws GameActionException {
         UnitType ty = G.type;
         int paint = G.rc.getPaint();
+        if (tgt != null && Nav.unreachable && Nav.dest != null && G.cheb(Nav.dest, tgt) <= 2) {
+            addNoWay(tgt);
+            if (resumeJob >= 0 && resumeT != null && G.cheb(resumeT, tgt) <= 2) resumeJob = -1;
+            set(Plan.EXPLORE, null, "no way");
+            tgt = null;
+        }
         if (job != Plan.REFILL && paint < Plan.refillLo(ty)) {
             MapLocation t = Mem.towerFor(Plan.towerMinPaint(ty), ty.paintCapacity - paint);
             if (t != null) {
@@ -161,7 +187,7 @@ public class Jobs {
         }
     }
 
-    /** lc25: the target is in a known enemy tower's range, and the job is not one that goes there anyway (attack,
+    /** lc25ca: the target is in a known enemy tower's range, and the job is not one that goes there anyway (attack,
      *  refill). The pathing keeps out of tower ranges and stops at the edge, so such a job never gets done: an event,
      *  not a timer; it comes back once the tower is gone. */
     static boolean danger(int j, MapLocation t) {
@@ -169,7 +195,7 @@ public class Jobs {
     }
 
     static void consider(int j, MapLocation t, int crowd, String why) {
-        if (t == null || danger(j, t)) return;
+        if (t == null || danger(j, t) || isNoWay(t)) return;
         if (Plan.TURTLE && G.home != null && G.cheb(G.home, t) > Plan.TURTLE_R) return;
         int v = Plan.value(j, G.type);
         if (v <= 0) return;
@@ -263,18 +289,18 @@ public class Jobs {
     static MapLocation exploreTarget() {
         MapLocation h = G.here;
         if (exT != null && G.cheb(h, exT) > 2 && Mem.code(exT.x, exT.y) == Mem.UNK && G.round - exSince < Plan.EXPLORE_MAX
-                && (Mem.net == 0 || !Nav.inTowerRange(exT))) return exT;
+                && (Mem.net == 0 || !Nav.inTowerRange(exT)) && !isNoWay(exT)) return exT;
         if (exT != null && Clock.getBytecodesLeft() < 4000) return exT;
         exSince = G.round;
         if (Plan.rushNow() && G.home != null) {
             MapLocation m = Mem.mirror(G.home);
-            if (Mem.code(m.x, m.y) == Mem.UNK) { exT = m; return exT; }
+            if (Mem.code(m.x, m.y) == Mem.UNK && !isNoWay(m)) { exT = m; return exT; }
         }
         // v1.13 expansion: after the opening, the nearest cell no unit of ours has seen (shared through towers); the
         // opening keeps its own search (the team knows little that early and the opening is the tightest on bytecodes)
         if (G.BIG && !Plan.lean()) {
             MapLocation sc = Mem.scoutCell(false);
-            if (sc != null) { exT = sc; return exT; }
+            if (sc != null && !isNoWay(sc)) { exT = sc; return exT; }
         }
         // nearest of 12 random unseen points on a 5-tile grid (cheap; a full sweep cost up to 4000 bytecodes)
         int bx = -1, by = -1, bd = 1 << 30;
@@ -288,7 +314,8 @@ public class Jobs {
                 if (Plan.TURTLE && home != null && G.cheb(home, new MapLocation(cx, cy)) > Plan.TURTLE_R) continue;
                 int ax = cx > hx ? cx - hx : hx - cx, ay = cy > hy ? cy - hy : hy - cy;
                 int d = ax > ay ? ax : ay;
-                if (d < bd && (Mem.net == 0 || !Nav.inTowerRange(new MapLocation(cx, cy)))) { bd = d; bx = cx; by = cy; }
+                if (d < bd && (Mem.net == 0 || !Nav.inTowerRange(new MapLocation(cx, cy)))
+                        && (nNoWay == 0 || !isNoWay(new MapLocation(cx, cy)))) { bd = d; bx = cx; by = cy; }
             }
         } else {
             // nearest of 12 random unseen points on a 5-tile grid (cheap; a full sweep cost up to 4000 bytecodes).
@@ -305,7 +332,8 @@ public class Jobs {
                 int hp = Mem.offHeading(cx - hx, cy - hy), pen = hp;
                 if (home != null && (cx - home.x) * (cx - home.x) + (cy - home.y) * (cy - home.y)
                         > (cx - mh.x) * (cx - mh.x) + (cy - mh.y) * (cy - mh.y)) pen += 10;
-                if (d + pen < bd && (Mem.net == 0 || !Nav.inTowerRange(new MapLocation(cx, cy)))) { bd = d + pen; bx = cx; by = cy; bpen = hp; }
+                if (d + pen < bd && (Mem.net == 0 || !Nav.inTowerRange(new MapLocation(cx, cy)))
+                        && (nNoWay == 0 || !isNoWay(new MapLocation(cx, cy)))) { bd = d + pen; bx = cx; by = cy; bpen = hp; }
             }
             if (bx >= 0) Mem.turnIfNeeded(bpen, bx - hx, by - hy);
         }

@@ -39,6 +39,7 @@ public class Mem {
     // resource pattern search reads 13 rows instead of 169 tiles: not usable for a pattern (unknown, wall, ruin, enemy
     // paint), our secondary / primary paint, our secondary / primary marks
     static long[] bbBad, bbE, bbS, bbP;   // bbE: enemy paint (v1.13b front window)
+    static int towerVer;                  // lc25: count of ruins whose owner changed in memory (Jobs.noWay retries on news)
     static int wallVer;                   // lc25be: count of walls and ruins learnt (the pathing re-checks its path on a change)
     static long[] bbWall;                 // lc25be: walls and ruins (never change back), for the pathing's local BFS
 
@@ -167,7 +168,7 @@ public class Mem {
             if (c == ENEMY) {
                 ne++;
                 int d = h.distanceSquaredTo(l);
-                // lc25: not one in a known enemy tower's range (the pathing stops at its edge)
+                // lc25ca: not one in a known enemy tower's range (the pathing stops at its edge)
                 if (d < bestE && (net == 0 || !Nav.inTowerRange(l))) { bestE = d; e = l; }
             } else if (c == EMPTY) {
                 nm++;
@@ -233,6 +234,7 @@ public class Mem {
         if (s < 0 || rnd < info[s]) return;
         int d = ow != 0 ? 0 : dirty[s];
         if (owner[s] != ow || ttype[s] != tt || dirty[s] != d || info[s] == 0) changed[s] = rnd;
+        if (owner[s] != ow) towerVer++;
         owner[s] = ow;
         ttype[s] = tt;
         tpaint[s] = paint;
@@ -376,6 +378,7 @@ public class Mem {
         boolean rich = G.rc.getMoney() >= Plan.REBUILD_CHIPS;
         for (int s = nRuin; --s >= 0; ) {
             if (owner[s] != 1) continue;
+            if (Jobs.nNoWay > 0 && Jobs.isNoWay(ruin[s])) continue;   // lc25
             int tp = tpaint[s], extra = 0;
             // v1.9 supply: a dry tower we can rebuild gives a fresh 500 as soon as someone stands next to it
             if (tp < minPaint) {

@@ -25,7 +25,7 @@ public class Mopper {
                 break;
         }
         if (!acted) Micro.mop(focus);
-        // lc25: cooling down next to the enemy paint: stand where fewer allies touch me (moppers lose paint twice as
+        // lc25ca: cooling down next to the enemy paint: stand where fewer allies touch me (moppers lose paint twice as
         // fast off our paint, and cleaning a ruin's 5x5 put them next to the soldiers painting it: 9% of our paint
         // lost to crowding against the champion)
         MapLocation w = Jobs.job == Plan.CLEAN ? work : (Jobs.job == Plan.MOP ? t : null);
@@ -35,7 +35,7 @@ public class Mopper {
     }
 
     /** go to the enemy paint inside the ruin's 5x5; when none is left, clear the ruin's flag */
-    static MapLocation work;   // lc25: the enemy tile of the ruin's 5x5 I go for (null: none known)
+    static MapLocation work;   // lc25ca: the enemy tile of the ruin's 5x5 I go for (null: none known)
 
     static void cleanRuin(MapLocation ru) throws GameActionException {
         work = null;

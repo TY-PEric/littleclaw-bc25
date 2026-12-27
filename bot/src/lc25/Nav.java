@@ -89,6 +89,17 @@ public class Nav {
         return false;
     }
 
+    /** lc25: a kept-out tower range holds both (x, y) and the destination */
+    static boolean edgeOfDest(int x, int y) {
+        int tx = dest.x, ty = dest.y;
+        for (int k = nAvoid; --k >= 0; ) {
+            MapLocation e = Mem.et[k];
+            int r2 = Mem.etr[k], dx = x - e.x, dy = y - e.y, ex = tx - e.x, ey = ty - e.y;
+            if (dx * dx + dy * dy <= r2 && ex * ex + ey * ey <= r2) return true;
+        }
+        return false;
+    }
+
     static boolean extra;   // this turn there are tower ranges to keep out of or temporary walls
 
     static boolean blocked(int x, int y) {
@@ -281,7 +292,10 @@ public class Nav {
             int b = greedy(cx, cy, d, cur);
             if (b >= 0) { push(cx + DX[b], cy + DY[b], -1); return true; }
             int sx = cx + DX[d], sy = cy + DY[d];
-            if (nAvoid > 0 && !wall(sx, sy) && avoid(sx, sy)) { atEdge = true; return false; }   // as near as the tower lets us
+            // as near as the tower lets us, when the destination is inside the range that keeps us out; any other
+            // range across the straight line is gone round like a wall (lc25: lc25cb stopped at every range's edge,
+            // so a target behind a tower's range parked units there for good, 50-200 turns on Castle and Portal)
+            if (nAvoid > 0 && !wall(sx, sy) && avoid(sx, sy) && edgeOfDest(sx, sy)) { atEdge = true; return false; }
             // a new wall: trying both hands costs up to ~5000 bytecodes, so on a heavy turn stop here and try on a
             // lighter one (every other turn scans less); after two such turns pick a hand at random
             boolean sim = Clock.getBytecodesLeft() > 6000;
@@ -484,7 +498,7 @@ public class Nav {
         for (int k = MAX_STEPS; --k >= 0 && tail - head < 16 && cx - hx < AHEAD && hx - cx < AHEAD && cy - hy < AHEAD
                 && hy - cy < AHEAD && Clock.getBytecodesLeft() > 3000 && carrotStep(); ) ;
         if (cx == hx && cy == hy) {   // at the end of the path (target, edge of a tower range, unreachable)
-            // lc25: or the carrot could not run (the turn is nearly out of bytecodes, typically right after a new
+            // lc25ca: or the carrot could not run (the turn is nearly out of bytecodes, typically right after a new
             // target cleared the path): a plain step toward the target beats standing (0.4% of unit-turns stood so)
             if (!unreachable && !atEdge && Clock.getBytecodesLeft() <= 3000 && h.distanceSquaredTo(t) > 2) return greedy(t);
             return false;
@@ -578,7 +592,7 @@ public class Nav {
         return false;
     }
 
-    /** lc25: one step that gets strictly nearer t (straight, then the two 45-degree turns), off walls, ruins and
+    /** lc25ca: one step that gets strictly nearer t (straight, then the two 45-degree turns), off walls, ruins and
      *  tower ranges; about 150 bytecodes */
     static boolean greedy(MapLocation t) throws GameActionException {
         MapLocation h = G.here;
