@@ -24,7 +24,7 @@ public class Plan {
         boolean rush = rushNow(), eco = ecoNow();
         switch (job) {
             case TOWER: return rush ? 60 : (eco ? 110 : 100);
-            case SRP: return rush ? 0 : (eco ? 90 : 55);
+            case SRP: return rush ? 0 : (eco ? 90 : 75);
             case ATTACK:
                 if (eco) return 0;
                 if (t == UnitType.SPLASHER) return rush ? 140 : 90;
@@ -48,6 +48,7 @@ public class Plan {
     static final int TOWER_MAX = 150, TOWER_STALL = 40, TOWER_BLOCK = 120;
     static final int DIRTY_WAIT = 8, DIRTY_BLOCK = 60;    // enemy paint on the pattern: wait, then post it and leave
     static final int SRP_MAX = 90, SRP_STALL = 30, SRP_SKIP = 150;
+    static final int SRP_MIN_PAINT = 70;   // v1.1: was 100; a pattern pays its paint back in about 15 rounds
     static final int CLEAN_MAX = 80, CLEAN_SKIP = 60;
     static final int EXPLORE_MAX = 60;
 
@@ -93,7 +94,11 @@ public class Plan {
                 default: return UnitType.SOLDIER;
             }
         }
-        if (G.round < 120) return (spawned % 4 == 3) ? UnitType.MOPPER : UnitType.SOLDIER;
+        // v1.1: splashers from the fifth unit on (they cover about 3.8 paint per tile against 5 for a soldier, 13 tiles a splash)
+        if (G.round < 120) {
+            int k = spawned % 4;
+            return k == 3 ? UnitType.MOPPER : (k == 1 && spawned >= 4 ? UnitType.SPLASHER : UnitType.SOLDIER);
+        }
         switch (spawned % 5) {
             case 1: case 3: return UnitType.SPLASHER;
             case 2: return UnitType.MOPPER;
@@ -108,13 +113,28 @@ public class Plan {
     }
 
     static final int UPGRADE_CHIPS = ECO ? 4000 : 7000;
+    /** economy group v1.1: paint is what runs out (towers wait for paint, chips pile up), so a paint tower upgrades
+     *  as soon as the chips cover the upgrade plus the reserve for the next tower; others only from real surplus */
+    static final int UPGRADE_SURPLUS = 3000;
+
+    static boolean upgradeOk(UnitType t, int chips) {
+        int cost = t.getNextLevel().moneyCost;
+        int reserve = (G.round > 60 && G.rc.getNumberTowers() < 25) ? 1000 : 0;
+        if (rushNow()) return chips >= cost + reserve + UPGRADE_SURPLUS;
+        if (t.getBaseType() == UnitType.LEVEL_ONE_PAINT_TOWER) return chips >= cost + reserve;
+        return chips >= Math.max(UPGRADE_CHIPS, cost + reserve + UPGRADE_SURPLUS);
+    }
 
     static UnitType towerType(int n, int money, int paintT) {
         if (threat() && n >= (TURTLE ? 3 : 6)) return UnitType.LEVEL_ONE_DEFENSE_TOWER;
         if (rushNow()) return paintT <= money ? UnitType.LEVEL_ONE_PAINT_TOWER : UnitType.LEVEL_ONE_MONEY_TOWER;
-        if (n < 4) return UnitType.LEVEL_ONE_MONEY_TOWER;
-        if (ecoNow()) return money < 2 * paintT ? UnitType.LEVEL_ONE_MONEY_TOWER : UnitType.LEVEL_ONE_PAINT_TOWER;
-        return paintT < 2 * money ? UnitType.LEVEL_ONE_PAINT_TOWER : UnitType.LEVEL_ONE_MONEY_TOWER;
+        if (ecoNow()) {
+            if (n < 4) return UnitType.LEVEL_ONE_MONEY_TOWER;
+            return money < 2 * paintT ? UnitType.LEVEL_ONE_MONEY_TOWER : UnitType.LEVEL_ONE_PAINT_TOWER;
+        }
+        // v1.1: two money towers, then three paint towers per money tower (paint towers are the spawn and refill points)
+        if (money < 2) return UnitType.LEVEL_ONE_MONEY_TOWER;
+        return paintT < 3 * money ? UnitType.LEVEL_ONE_PAINT_TOWER : UnitType.LEVEL_ONE_MONEY_TOWER;
     }
 
     /** where a new unit is placed: the tile nearest the map center (rush: nearest the enemy's mirror of home) */

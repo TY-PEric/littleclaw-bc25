@@ -14,9 +14,10 @@ public class Tower {
         Comms.read();
         Micro.towerShoot();
         spawn();
-        if (G.rc.getMoney() >= Plan.UPGRADE_CHIPS && G.rc.canUpgradeTower(G.here)) {
+        UnitType me = G.rc.getType();
+        if (me.canUpgradeType() && Plan.upgradeOk(me, G.rc.getMoney()) && G.rc.canUpgradeTower(G.here)) {
             G.rc.upgradeTower(G.here);
-            G.why("upgrade", G.here, "chips>=" + Plan.UPGRADE_CHIPS);
+            G.why("upgrade", G.here, "to level " + (me.level + 1));
         }
         Comms.towerRelay();
     }
