@@ -180,6 +180,27 @@ public class Soldier {
         return " bad " + bad + " unmarked " + unmarked + " unseen " + unseen + " towers " + G.rc.getNumberTowers() + " d2 " + G.here.distanceSquaredTo(ru);
     }
 
+    /** DEV: why completeResourcePattern refuses (fresh sensing, not memory) */
+    static String srpWhyNot(MapLocation c) throws GameActionException {
+        int bad = 0, unseen = 0, enemy = 0, memBad = 0;
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dy = -2; dy <= 2; dy++) {
+                MapLocation l = new MapLocation(c.x + dx, c.y + dy);
+                if (!G.rc.canSenseLocation(l)) { unseen++; continue; }
+                PaintType p = G.rc.senseMapInfo(l).getPaint();
+                boolean sec = ((Mem.PAT_SRP >> ((dx + 2) * 5 + (dy + 2))) & 1) != 0;
+                PaintType want = sec ? PaintType.ALLY_SECONDARY : PaintType.ALLY_PRIMARY;
+                if (p.isEnemy()) enemy++;
+                if (p != want) {
+                    bad++;
+                    int code = Mem.code(l.x, l.y);
+                    if (code == (sec ? Mem.ALLY_S : Mem.ALLY_P)) memBad++;
+                }
+            }
+        }
+        return " bad " + bad + " (memory thinks ok " + memBad + ") enemy " + enemy + " unseen " + unseen + " d2 " + G.here.distanceSquaredTo(c);
+    }
+
     // ---------------- SRP ----------------
     static int srpKey(MapLocation c) {
         return (c.y / 4) * ((G.W + 3) / 4) + (c.x / 4);
@@ -220,10 +241,19 @@ public class Soldier {
         return best;
     }
 
+    static final int[] FRONT_DX = {1, -1, 0, 0, 1, 1, -1, -1}, FRONT_DY = {0, 0, 1, -1, 1, -1, 1, -1};
+
     static boolean srpOk(MapLocation c) throws GameActionException {
         for (int s = nNearRuins; --s >= 0; ) if (G.cheb(nearRuins[s], c) <= 4) return false;
         int w = G.W;
         int[] t = Mem.tile;
+        // v1.4: frontline probe, 8 tiles SRP_FRONT away from the center: enemy paint there means the pattern would be
+        // splashed or mopped before its 50 rounds are up
+        for (int k = 8; --k >= 0; ) {
+            int x = c.x + FRONT_DX[k] * Plan.SRP_FRONT, y = c.y + FRONT_DY[k] * Plan.SRP_FRONT;
+            if (x < 0 || y < 0 || x >= w || y >= G.H) continue;
+            if ((t[y * w + x] & 7) == Mem.ENEMY) return false;
+        }
         int todo = 0;
         for (int dx = -2; dx <= 2; dx++) {
             for (int dy = -2; dy <= 2; dy++) {
@@ -235,14 +265,14 @@ public class Soldier {
             }
         }
         if (todo == 0) {
-            if (G.rc.canSenseLocation(c) && G.rc.senseMapInfo(c).isResourcePatternCenter()) { skipSrp(c, 400); return false; }
+            if (G.rc.canSenseLocation(c) && G.rc.senseMapInfo(c).isResourcePatternCenter()) { skipSrp(c, Plan.SRP_RECHECK); return false; }
         }
         return true;
     }
 
     static void buildSrp(MapLocation c) throws GameActionException {
         if (G.rc.canSenseLocation(c) && G.rc.senseMapInfo(c).isResourcePatternCenter()) {
-            skipSrp(c, 400);
+            skipSrp(c, Plan.SRP_RECHECK);
             Jobs.set(Plan.EXPLORE, null, "srp active");
             return;
         }
@@ -271,11 +301,11 @@ public class Soldier {
         if (G.here.distanceSquaredTo(c) > 8) Nav.goTo(c);
         if (G.rc.canCompleteResourcePattern(c)) {
             G.rc.completeResourcePattern(c);
-            skipSrp(c, 400);
-            Jobs.set(Plan.EXPLORE, null, "srp done");
+            skipSrp(c, Plan.SRP_RECHECK);
+            Jobs.set(Plan.EXPLORE, null, "srp done " + c.x + "," + c.y);
             return;
         }
-        G.why("srp", c, G.rc.getMoney() < 200 ? "wait chips" : "not accepted");
+        G.why("srp", c, G.rc.getMoney() < 200 ? "wait chips" : "not accepted" + (G.DEV ? srpWhyNot(c) : ""));
         if (G.rc.getMoney() < 200) Jobs.progress();
     }
 }

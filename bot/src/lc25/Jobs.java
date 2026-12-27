@@ -146,7 +146,7 @@ public class Jobs {
             int n = Unit.soldiersNear(fr, 8) - (G.here.distanceSquaredTo(fr) <= 8 ? 1 : 0);
             if (n < 2) consider(Plan.TOWER, fr, n, "free ruin");
         }
-        if (r > 30 && r != G.spawnRound && G.rc.getMoney() >= 250 && paint >= Plan.SRP_MIN_PAINT && (r + G.id) % 2 == 0
+        if (r > 30 && r != G.spawnRound && paint >= Plan.SRP_MIN_PAINT && (r + G.id) % 2 == 0
                 && Plan.value(Plan.SRP, G.type) > 0 && Clock.getBytecodesLeft() > 9000) {
             consider(Plan.SRP, Soldier.srpSite(), 0, "srp site");
         }

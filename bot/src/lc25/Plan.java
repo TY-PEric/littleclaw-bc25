@@ -24,7 +24,7 @@ public class Plan {
         boolean rush = rushNow(), eco = ecoNow();
         switch (job) {
             case TOWER: return rush ? 60 : (eco ? 110 : 100);
-            case SRP: return rush ? 0 : (eco ? 90 : 75);
+            case SRP: return rush ? 0 : (eco ? 110 : 95);   // v1.4 (lc25h): was 75; each active pattern adds 3 per tower per round
             case ATTACK:
                 if (eco) return 0;
                 if (t == UnitType.SPLASHER) return rush ? 140 : 90;
@@ -50,6 +50,10 @@ public class Plan {
     static final int REACH_STALL = 15;                    // v1.3: no step closer to the ruin in 15 rounds = out of reach
     static final int SRP_MAX = 90, SRP_STALL = 30, SRP_SKIP = 150;
     static final int SRP_MIN_PAINT = 70;   // v1.1: was 100; a pattern pays its paint back in about 15 rounds
+    // v1.4 (lc25h): a finished pattern only pays after 50 rounds intact and the engine switches it off when any of its
+    // 25 tiles changes, so finished sites are looked at again after SRP_RECHECK rounds (was 400) and repaired if broken
+    static final int SRP_RECHECK = 50;
+    static final int SRP_FRONT = 4;        // no new pattern if enemy paint is seen this far from the center (probe tiles)
     static final int CLEAN_MAX = 80, CLEAN_SKIP = 60;
     static final int EXPLORE_MAX = 60;
 
@@ -82,7 +86,8 @@ public class Plan {
 
     static UnitType spawnType(int spawned, int moppers) {
         if ((Mem.nEnemyUnits > 0 || Mem.nEnemyPaint >= 4) && moppers * 3 <= spawned) return UnitType.MOPPER;
-        if (spawned < 2) return UnitType.SOLDIER;
+        if (spawned < 2 && G.round < 50) return UnitType.SOLDIER;
+        spawned += G.id;   // v1.5: rebuilt towers restart their counters; the id keeps the cycle mixed
         if (rushNow()) {
             if (LATE) return spawned % 3 == 2 ? UnitType.SOLDIER : UnitType.SPLASHER;
             return spawned % 5 == 4 ? UnitType.MOPPER : UnitType.SOLDIER;
@@ -98,7 +103,7 @@ public class Plan {
         // v1.1: splashers from the fifth unit on (they cover about 3.8 paint per tile against 5 for a soldier, 13 tiles a splash)
         if (G.round < 120) {
             int k = spawned % 4;
-            return k == 3 ? UnitType.MOPPER : (k == 1 && spawned >= 4 ? UnitType.SPLASHER : UnitType.SOLDIER);
+            return k == 3 ? UnitType.MOPPER : (k == 1 && G.round >= 60 ? UnitType.SPLASHER : UnitType.SOLDIER);
         }
         switch (spawned % 5) {
             case 1: case 3: return UnitType.SPLASHER;
@@ -110,7 +115,9 @@ public class Plan {
     /** chips a tower keeps back so soldiers can finish towers (1000 each) */
     static int chipReserve(int towerPaint) {
         if (rushNow() || towerPaint >= 900) return 0;
-        return (G.round > 60 && G.rc.getNumberTowers() < 25) ? 1000 : 0;
+        // v1.6 (economy group 3): from the third unit of each tower on, keep the next tower's 1000 also in the opening
+        // (we spent the 2500 starting chips on about nine soldiers by round 15, finished patterns waited 20 rounds)
+        return ((G.round > 60 || Tower.spawned >= 2) && G.rc.getNumberTowers() < 25) ? 1000 : 0;
     }
 
     static final int UPGRADE_CHIPS = ECO ? 4000 : 7000;
@@ -122,20 +129,20 @@ public class Plan {
         int cost = t.getNextLevel().moneyCost;
         int reserve = (G.round > 60 && G.rc.getNumberTowers() < 25) ? 1000 : 0;
         if (rushNow()) return chips >= cost + reserve + UPGRADE_SURPLUS;
-        if (t.getBaseType() == UnitType.LEVEL_ONE_PAINT_TOWER) return chips >= cost + reserve;
         return chips >= Math.max(UPGRADE_CHIPS, cost + reserve + UPGRADE_SURPLUS);
     }
+
+    /** v1.5: rebuild an empty level-one tower when the chips cover the rebuild and still leave the next tower's 1000 */
+    static final int REBUILD_CHIPS = 2000, REBUILD_PAINT = 100;
 
     static UnitType towerType(int n, int money, int paintT) {
         if (threat() && n >= (TURTLE ? 3 : 6)) return UnitType.LEVEL_ONE_DEFENSE_TOWER;
         if (rushNow()) return paintT <= money ? UnitType.LEVEL_ONE_PAINT_TOWER : UnitType.LEVEL_ONE_MONEY_TOWER;
-        if (ecoNow()) {
-            if (n < 4) return UnitType.LEVEL_ONE_MONEY_TOWER;
-            return money < 2 * paintT ? UnitType.LEVEL_ONE_MONEY_TOWER : UnitType.LEVEL_ONE_PAINT_TOWER;
-        }
-        // v1.1: two money towers, then three paint towers per money tower (paint towers are the spawn and refill points)
-        if (money < 2) return UnitType.LEVEL_ONE_MONEY_TOWER;
-        return paintT < 3 * money ? UnitType.LEVEL_ONE_PAINT_TOWER : UnitType.LEVEL_ONE_MONEY_TOWER;
+        // v1.5 (economy group 2): the first four new towers are money towers (early paint is the 500 every new tower
+        // brings, not paint-tower output), then paint, paint, money repeating. Empty towers get rebuilt (Tower.rebuild).
+        int b = n - 2;
+        if (b < 4) return UnitType.LEVEL_ONE_MONEY_TOWER;
+        return (b - 4) % 3 == 2 ? UnitType.LEVEL_ONE_MONEY_TOWER : UnitType.LEVEL_ONE_PAINT_TOWER;
     }
 
     /** where a new unit is placed: the tile nearest the map center (rush: nearest the enemy's mirror of home) */

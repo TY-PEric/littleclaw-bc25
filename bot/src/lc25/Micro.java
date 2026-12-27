@@ -198,7 +198,8 @@ public class Micro {
                 int v = t[y * w + x];
                 int code = v & 7;
                 int a, b;
-                if (((v >> 3) & 3) != 0 && code != Mem.ENEMY) { a = -3; b = -3; }
+                if (code == Mem.ALLY_S) { a = -5; b = -5; }   // v1.5: a splash is all primary, it breaks our patterns
+                else if (((v >> 3) & 3) != 0 && code != Mem.ENEMY) { a = -3; b = -3; }
                 else if (code == Mem.EMPTY) { a = 1; b = 1; }
                 else if (code == Mem.ENEMY) { a = 3; b = 0; }
                 else if (code == Mem.RUIN && (v >> 5) > 0 && Mem.owner[(v >> 5) - 1] == 2) { a = 25; b = 25; }

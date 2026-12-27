@@ -34,7 +34,28 @@ public class Unit {
         }
         Comms.read();
         Mem.ruinPass(Plan.SEEK_R, G.type == UnitType.MOPPER ? Jobs.skipClean : null);
+        completeAdjacent();
         G.prof();
+    }
+
+    /** v1.5: finish any ruin next to me whose pattern is already complete (a tower that just blew itself up to be
+     *  rebuilt, or one a teammate painted). Completing needs no cooldown and no paint, only the 1000 chips. */
+    static void completeAdjacent() throws GameActionException {
+        if (G.rc.getMoney() < 1000) return;
+        MapLocation[] rs = G.rc.senseNearbyRuins(2);
+        for (int k = rs.length; --k >= 0; ) {
+            MapLocation r = rs[k];
+            if (G.rc.canSenseRobotAtLocation(r)) continue;
+            for (UnitType tt : Soldier.TOWER_TYPES) {
+                if (G.rc.canCompleteTowerPattern(tt, r)) {
+                    G.rc.completeTowerPattern(tt, r);
+                    int s = Mem.slotAt(r);
+                    if (s >= 0) Mem.setRuin(s, 1, Mem.typeCode(tt), 500, G.round + 1);
+                    G.trig[2]++;
+                    return;
+                }
+            }
+        }
     }
 
     /** walk to ally tower t and take paint; returns false if t turned out unusable */
