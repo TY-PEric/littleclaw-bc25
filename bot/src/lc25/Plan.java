@@ -78,6 +78,7 @@ public class Plan {
     // of taking a job it cannot do (a MoneyTower soldier stood at an empty tile with 22 paint for 265 rounds).
     static int actMin(UnitType t) { return t == UnitType.SOLDIER ? 25 : (t == UnitType.SPLASHER ? 50 : 0); }
     static final int STEP_IN = 30;   // paint in the tower worth stepping next to it for (or what I still want, if less)
+    static final int TP_STALE = 10;   // lc25dv: rounds a money/defense tower's paint reading stays good (it spends on units)
     static final int WAIT_R2 = 8;    // waiting for a tower to fill: within r2 8 of it, where no ally touches me
     static int refillLo(UnitType t) { return t == UnitType.SOLDIER ? 40 : (t == UnitType.MOPPER ? 25 : 60); }
     static int refillHi(UnitType t) { return t == UnitType.SOLDIER ? 150 : (t == UnitType.MOPPER ? 80 : 250); }

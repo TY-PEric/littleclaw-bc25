@@ -49,7 +49,9 @@ public class Comms {
             int rnd = (v >>> 5) & 2047;
             if (rnd > Mem.info[s]) {
                 int ow = (v >>> 2) & 3;
-                Mem.setRuin(s, ow, v & 3, ow == 1 && Mem.tpaint[s] == 0 ? 150 : Mem.tpaint[s], rnd);
+                // lc25dv: a tower of ours heard of, paint unknown: a paint tower makes 5 a round, call it 150; a money
+                // or defense tower makes none (its 500 at birth goes on units)
+                Mem.setRuin(s, ow, v & 3, ow == 1 && Mem.tpaint[s] == 0 ? ((v & 3) == 0 ? 150 : 0) : Mem.tpaint[s], rnd);
                 Mem.setDirty(s, ow == 0 ? (v >>> 4) & 1 : 0, rnd);
                 Mem.sentAt[s] = Mem.changed[s]; // heard it from a tower: no need to tell that tower back
             }

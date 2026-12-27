@@ -30,7 +30,7 @@ public class Mopper {
         // lost to crowding against the champion)
         MapLocation w = Jobs.job == Plan.CLEAN ? work : (Jobs.job == Plan.MOP ? t : null);
         if (w != null && G.here.distanceSquaredTo(w) <= 2) Unit.settle(w, 2);
-        // lc25: next to a tower with paint to spare, fill up with the action left (the champion's moppers draw 19 times
+        // lc25du: next to a tower with paint to spare, fill up with the action left (the champion's moppers draw 19 times
         // a game, 90% at paint towers; ours 13, 12.7 a game starve within 4 tiles of a tower holding 54 on average)
         if (Jobs.job != Plan.REFILL && Clock.getBytecodesLeft() > 1500) Unit.topUp();
         Unit.standOff();   // lc25dq health check 3

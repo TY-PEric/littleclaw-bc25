@@ -15,6 +15,7 @@ public class Mem {
     static int[] owner = new int[MAXR];        // 0 no tower, 1 ally tower, 2 enemy tower
     static int[] ttype = new int[MAXR];        // 0 paint, 1 money, 2 defense
     static int[] tpaint = new int[MAXR];       // tower paint when last seen (ally towers)
+    static int[] tpAt = new int[MAXR];         // lc25dv: the round tpaint was read off the tower itself (0: never)
     static int[] dirty = new int[MAXR];        // 1: enemy paint on this free ruin's pattern area (a soldier gave up)
     static int[] info = new int[MAXR];         // round this ruin was last seen or heard about
     static int[] changed = new int[MAXR];      // round its owner, type or dirty flag last changed
@@ -327,6 +328,7 @@ public class Mem {
                 int s = slotOf(r.location);
                 boolean mine = r.team == G.me;
                 setRuin(s, mine ? 1 : 2, typeCode(ty), r.paintAmount, rnd);
+                if (s >= 0) tpAt[s] = rnd;
                 if (mine && s >= 0) {
                     if (ty.level > 1 && ty != UnitType.LEVEL_TWO_MONEY_TOWER) noRb[s] = Integer.MAX_VALUE;   // v1.9 step 3b
                     else if (noRb[s] == Integer.MAX_VALUE) noRb[s] = 0;
@@ -428,6 +430,11 @@ public class Mem {
             if (owner[s] != 1) continue;
             if (Jobs.nNoWay > 0 && Jobs.isNoWay(ruin[s])) continue;   // lc25cc
             int tp = tpaint[s], extra = 0;
+            // lc25dv: a money or defense tower makes no paint and spends what it has on units within a few rounds (it
+            // starts with 500): its paint counts only as read off it lately. lc25dq: 55 of the 63 towers a game that
+            // refill trips gave up on, on arrival, were money or defense towers holding under 30 (681 unit-turns a game
+            // walking on to another tower, 12.7 units a game starving on those trips)
+            if (ttype[s] != 0 && G.round - tpAt[s] > Plan.TP_STALE) tp = 0;
             // v1.9 supply: a dry tower we can rebuild gives a fresh 500 as soon as someone stands next to it
             if (tp < minPaint) {
                 if (!rich || !rebuildable(s)) continue;

@@ -63,6 +63,7 @@ public class Unit {
     /** walk to ally tower t and take paint; returns false if t turned out unusable */
     static boolean refill(MapLocation t) throws GameActionException {
         if (t == null) return false;
+        t = onTheWay(t);
         // lc25dq: a tower in sight with too little for a trip: wait within r2 8 of it where no ally touches me, and step
         // next to it once it holds enough (lc25dp: units queued next to dry towers, each turn the tower and the other
         // waiters cost 1 paint apiece; 42 turns a game ended at 0 paint next to our own tower). A dry tower that can
@@ -71,7 +72,7 @@ public class Unit {
             RobotInfo tw = G.rc.senseRobotAtLocation(t);
             if (tw != null && tw.team == G.me) {
                 int s = Mem.slotAt(t);
-                if (s >= 0) Mem.tpaint[s] = tw.paintAmount;
+                if (s >= 0) { Mem.tpaint[s] = tw.paintAmount; Mem.tpAt[s] = G.round; }
                 int want = G.type.paintCapacity - G.rc.getPaint();
                 boolean rb = s >= 0 && G.rc.getMoney() >= Plan.REBUILD_CHIPS && Mem.rebuildable(s);
                 if (tw.paintAmount < Math.min(want, Plan.STEP_IN) && !rb) {
@@ -89,7 +90,7 @@ public class Unit {
                 if (s >= 0) Mem.setRuin(s, tw == null ? 0 : 2, tw == null ? 0 : Mem.typeCode(tw.type), 0, G.round);
                 return false;
             }
-            if (s >= 0) Mem.tpaint[s] = tw.paintAmount;
+            if (s >= 0) { Mem.tpaint[s] = tw.paintAmount; Mem.tpAt[s] = G.round; }
             if (G.here.distanceSquaredTo(t) <= 2) {
                 int want = G.type.paintCapacity - G.rc.getPaint();
                 int amt = Math.min(want, tw.paintAmount);
@@ -130,6 +131,42 @@ public class Unit {
         }
     }
 
+    /** lc25: on a refill trip, a tower of ours next to me that holds 30+ (or what I still want) gives it now, whichever
+     *  tower the trip is for; one in sight that holds the tower-min for my type and is nearer than the target becomes the
+     *  target. lc25dv: of the moppers that starved, 44% had such a tower in sight in their last 15 turns with paint and
+     *  16% stood next to one holding 30+ (the trip was for another tower); at 0, the tower within 4 tiles held 98 on
+     *  average. Towers in Mem.robots (sensed this turn) only; returns the target to go on with. */
+    static MapLocation onTheWay(MapLocation t) throws GameActionException {
+        RobotInfo[] rs = Mem.robots;
+        if (rs == null || Clock.getBytecodesLeft() < 2500) return t;
+        MapLocation h = G.here, better = null;
+        int dT = G.cheb(h, t) - 1, min = Plan.towerMinPaint(G.type);
+        for (int k = rs.length; --k >= 0; ) {
+            RobotInfo r = rs[k];
+            if (r.team != G.me || !r.type.isTowerType()) continue;
+            MapLocation l = r.location;
+            if (l.equals(t)) continue;
+            int want = G.type.paintCapacity - G.rc.getPaint();
+            if (h.distanceSquaredTo(l) <= 2 && want > 0 && r.paintAmount >= Math.min(want, Plan.STEP_IN) && G.rc.isActionReady()) {
+                int amt = Math.min(want, r.paintAmount);
+                if (G.rc.canTransferPaint(l, -amt)) {
+                    G.rc.transferPaint(l, -amt);
+                    int s = Mem.slotAt(l);
+                    if (s >= 0) { Mem.tpaint[s] = r.paintAmount - amt; Mem.tpAt[s] = G.round; }
+                    G.trig[7]++;
+                    continue;
+                }
+            }
+            if (r.paintAmount >= min) {
+                int d = G.cheb(h, l);
+                if (d < dT) { dT = d; better = l; }
+            }
+        }
+        if (better == null) return t;
+        Jobs.set(Plan.REFILL, better, "nearer tower");
+        return better;
+    }
+
     static int[] sax = new int[16], say = new int[16];
 
     /** lc25ca: a unit that would stand still this turn picks the best of here and the 8 tiles around it: its work at
@@ -141,7 +178,7 @@ public class Unit {
      *  end of the turn (allies within r2 2, towers too; paint under it), no farther from its job's target than now. The
      *  refill wait places itself (refill). Not below 3% paint: a step there slows the next one (cooldown +98%). */
     static void standOff() throws GameActionException {
-        // lc25: units on the way to refill too (368 refill turns a game stood next to an ally), not next to the tower
+        // lc25du: units on the way to refill too (368 refill turns a game stood next to an ally), not next to the tower
         // they take paint from
         if ((Jobs.job == Plan.REFILL && (Jobs.tgt == null || G.here.distanceSquaredTo(Jobs.tgt) <= 2))
                 || !G.rc.isMovementReady() || Clock.getBytecodesLeft() < 3000) return;

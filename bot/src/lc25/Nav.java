@@ -338,7 +338,7 @@ public class Nav {
 
     // an 8x8 window as one long: bit r*8+b is x = wx+b, y = wy+r; it reaches 4 tiles toward the carrot, 3 away from it
     static int wx, wy;
-    /** lc25: the allies (units and towers) in the window, freeMask's bits; each one within r2 2 of where a unit ends
+    /** lc25du: the allies (units and towers) in the window, freeMask's bits; each one within r2 2 of where a unit ends
      *  its turn costs it a paint (two on enemy paint) */
     static long allies;
     static final long NOT_C0 = 0xFEFEFEFEFEFEFEFEL, NOT_C7 = 0x7F7F7F7F7F7F7F7FL;
@@ -444,7 +444,7 @@ public class Nav {
                     int bi = ((ur + DY[d]) << 3) | (ub + DX[d]);
                     if (((f >>> bi) & 1) == 0 || !G.rc.canMove(DIR[d])) continue;
                     int nx = hx + DX[d], ny = hy + DY[d], ex = cx - nx, ey = cy - ny;
-                    // lc25: the paint this step loses at the end of the turn to allies next to it, as tie-break
+                    // lc25du: the paint this step loses at the end of the turn to allies next to it, as tie-break
                     // among equally short routes (40% of our moving turns ended next to an ally, the champion's 27%;
                     // on 584 moving turns a game an equally near step would have lost less, 812 paint)
                     long m = 1L << bi, hm2 = m | ((m << 1) & NOT_C0) | ((m >>> 1) & NOT_C7);
