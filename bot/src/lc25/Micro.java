@@ -198,7 +198,7 @@ public class Micro {
                 int v = t[y * w + x];
                 int code = v & 7;
                 int a, b;
-                if (code == Mem.ALLY_S) { a = -5; b = -5; }   // v1.5: a splash is all primary, it breaks our patterns
+                if (code == Mem.ALLY_S) { a = -1000; b = -1000; }   // v1.9: a splash is all primary; never break a ring or pattern
                 else if (((v >> 3) & 3) != 0 && code != Mem.ENEMY) { a = -3; b = -3; }
                 else if (code == Mem.EMPTY) { a = 1; b = 1; }
                 else if (code == Mem.ENEMY) { a = 3; b = 0; }

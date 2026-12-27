@@ -77,7 +77,8 @@ public class G {
         }
         nbc = 0;
         if (exceptions > 0) s += "|EX" + exceptions + " " + lastErr;
-        if (DEV && (trig[0] | trig[1] | trig[2] | trig[3]) != 0) s += "|TR " + trig[0] + " " + trig[1] + " " + trig[2] + " " + trig[3];
+        if (DEV && (trig[0] | trig[1] | trig[2] | trig[3] | trig[4] | trig[5]) != 0)
+            s += "|TR " + trig[0] + " " + trig[1] + " " + trig[2] + " " + trig[3] + " " + trig[4] + " " + trig[5];
         rc.setIndicatorString(s);
     }
 

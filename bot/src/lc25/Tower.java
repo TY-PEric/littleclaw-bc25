@@ -28,12 +28,27 @@ public class Tower {
      *  full health. The starting level-two towers and upgraded ones are kept. */
     static void rebuild() throws GameActionException {
         UnitType me = G.rc.getType();
-        if (me.level != 1 || G.rc.getPaint() >= Plan.REBUILD_PAINT || G.rc.getMoney() < Plan.REBUILD_CHIPS) return;
-        if (Mem.nEnemyUnits > 0 || Plan.rushNow()) return;
+        // v1.7: the starting level-two money tower may go too: it has no paint income and sits at 100 paint or less from
+        // about round 5 (a rebuild costs it 10 chips a round; the rulebook's bot rebuilt it as well); upgraded towers stay.
+        // A money tower has no paint income, so below one soldier's 200 it never spawns again without enemies around.
+        boolean startMoney = G.spawnRound <= 1 && me.getBaseType() == UnitType.LEVEL_ONE_MONEY_TOWER && me.level == 2;
+        int lim = me.getBaseType() == UnitType.LEVEL_ONE_MONEY_TOWER ? UnitType.SOLDIER.paintCost : Plan.REBUILD_PAINT;
+        if ((me.level != 1 && !startMoney) || G.rc.getPaint() >= lim || G.rc.getMoney() < Plan.REBUILD_CHIPS) return;
         RobotInfo[] near = G.rc.senseNearbyRobots(2, G.me);
         boolean helper = false;
-        for (int k = near.length; --k >= 0; ) if (!near[k].type.isTowerType() && near[k].paintAmount > 0) { helper = true; break; }
+        // v1.9 supply: any unit next to it can complete the pattern again (that needs no paint), dry ones included
+        for (int k = near.length; --k >= 0; ) if (!near[k].type.isTowerType()) { helper = true; break; }
         if (!helper) return;
+        if (Plan.rushNow()) return;
+        // v1.9 supply, step 2: enemy soldiers cannot paint over our pattern, so they do not stop a rebuild (the new
+        // tower even comes back at full health); a splasher or mopper in sight could break a tile in the gap
+        if (Mem.nEnemyUnits > 0) {
+            RobotInfo[] foes = G.rc.senseNearbyRobots(-1, G.opp);
+            for (int k = foes.length; --k >= 0; ) {
+                UnitType ft = foes[k].type;
+                if (ft == UnitType.SPLASHER || ft == UnitType.MOPPER) { G.why("rebuild", null, "no: enemy near"); return; }
+            }
+        }
         UnitType base = me.getBaseType();
         int pat = base == UnitType.LEVEL_ONE_PAINT_TOWER ? Mem.PAT_PAINT : (base == UnitType.LEVEL_ONE_MONEY_TOWER ? Mem.PAT_MONEY : Mem.PAT_DEF);
         MapLocation h = G.here;
@@ -41,10 +56,10 @@ public class Tower {
             for (int dy = -2; dy <= 2; dy++) {
                 if (dx == 0 && dy == 0) continue;
                 MapLocation l = new MapLocation(h.x + dx, h.y + dy);
-                if (!G.rc.canSenseLocation(l)) return;
+                if (!G.rc.canSenseLocation(l)) { G.why("rebuild", l, "no: off map"); return; }
                 PaintType p = G.rc.senseMapInfo(l).getPaint();
                 boolean sec = ((pat >> ((dx + 2) * 5 + (dy + 2))) & 1) != 0;
-                if (p != (sec ? PaintType.ALLY_SECONDARY : PaintType.ALLY_PRIMARY)) return;
+                if (p != (sec ? PaintType.ALLY_SECONDARY : PaintType.ALLY_PRIMARY)) { G.why("rebuild", l, "no: tile " + p); return; }
             }
         }
         G.rc.disintegrate();

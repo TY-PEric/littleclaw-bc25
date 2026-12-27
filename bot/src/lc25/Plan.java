@@ -15,9 +15,9 @@ public class Plan {
 
     // ---------------- jobs ----------------
     static final int EXPLORE = 0, REFILL = 1, TOWER = 2, SRP = 3, ATTACK = 4, CLEAN = 5, MOP = 6, HUNT = 7,
-            PAINT = 8, REPAINT = 9;
+            PAINT = 8, REPAINT = 9, RING = 10;
     static final String[] NAMES = {"explore", "refill", "tower", "srp", "attack", "clean", "mop", "hunt", "paint",
-            "repaint"};
+            "repaint", "ring"};
 
     /** what a job is worth to this unit type before distance and crowding */
     static int value(int job, UnitType t) {
@@ -34,6 +34,7 @@ public class Plan {
             case HUNT: return TURTLE ? 80 : 60;
             case PAINT: return t == UnitType.SPLASHER ? 35 : 30;
             case REPAINT: return 55;          // splasher over enemy paint
+            case RING: return 100;            // v1.9 supply, step 3: paint the money tower ring at home so it can rebuild
             default: return 0;
         }
     }
@@ -56,6 +57,9 @@ public class Plan {
     static final int SRP_FRONT = 4;        // no new pattern if enemy paint is seen this far from the center (probe tiles)
     static final int CLEAN_MAX = 80, CLEAN_SKIP = 60;
     static final int EXPLORE_MAX = 60;
+    // v1.9 supply, step 3b: the ring waits until the opening is over and chips are idle (lc25r started it at round 5
+    // and the third and fourth towers came later)
+    static final int RING_MAX = 40, RING_CHIPS = 2000, RING_PAINT = 60, RING_ROUND = 60;
 
     // ---------------- paint ----------------
     static int refillLo(UnitType t) { return t == UnitType.SOLDIER ? 40 : (t == UnitType.MOPPER ? 25 : 60); }

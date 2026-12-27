@@ -11,6 +11,7 @@ public class Jobs {
     static MapLocation tgt;
     static int since, lastProgress;
     static int resumeJob = -1;
+    static int rbWait;   // v1.9 supply: turns spent next to a dry target tower waiting for it to rebuild
     static MapLocation resumeT;
     static int[] skipClean = new int[Mem.MAXR];
 
@@ -27,6 +28,7 @@ public class Jobs {
         if (j != job || t == null || tgt == null || !t.equals(tgt)) {
             job = j;
             tgt = t;
+            rbWait = 0;
             since = G.round;
             lastProgress = G.round;
         }
@@ -34,14 +36,14 @@ public class Jobs {
     }
 
     static boolean locked(int j) {
-        return j == Plan.TOWER || j == Plan.SRP || j == Plan.ATTACK || j == Plan.CLEAN;
+        return j == Plan.TOWER || j == Plan.SRP || j == Plan.ATTACK || j == Plan.CLEAN || j == Plan.RING;
     }
 
     static void pick() throws GameActionException {
         UnitType ty = G.type;
         int paint = G.rc.getPaint();
         if (job != Plan.REFILL && paint < Plan.refillLo(ty)) {
-            MapLocation t = Mem.towerFor(Plan.towerMinPaint(ty));
+            MapLocation t = Mem.towerFor(Plan.towerMinPaint(ty), ty.paintCapacity - paint);
             if (t != null) {
                 if (locked(job) && job != Plan.ATTACK) { resumeJob = job; resumeT = tgt; }
                 set(Plan.REFILL, t, "paint " + paint);
@@ -58,11 +60,37 @@ public class Jobs {
             } else {
                 int s = tgt == null ? -1 : Mem.slotAt(tgt);
                 if (s >= 0 && Mem.owner[s] == 1 && Mem.tpaint[s] >= 30) return;   // keep going to the same tower
-                MapLocation t = Mem.towerFor(30);
-                if (t == null) set(Plan.EXPLORE, null, "no tower with paint");
-                else {
-                    set(Plan.REFILL, t, "other tower");
-                    return;
+                // v1.9 supply: a dry tower that can blow itself up and rebuild gives 500 once someone stands next to it,
+                // so walk there and wait beside it a few turns; if it does not rebuild (pattern broken, enemies), skip it
+                if (s >= 0 && G.rc.getMoney() >= Plan.REBUILD_CHIPS && Mem.rebuildable(s)) {
+                    if (G.here.distanceSquaredTo(tgt) > 2) return;
+                    if (++rbWait <= 3) {
+                        G.trig[5]++;
+                        G.why(Plan.NAMES[job], tgt, "wait rebuild");
+                        return;
+                    }
+                    Mem.noRb[s] = G.round + 100;
+                    G.trig[4]++;
+                }
+                // the tower ran dry: with a fair load go back to work instead of walking to the next tower
+                if (paint >= Plan.refillLo(ty) + 40) {
+                    G.trig[3]++;
+                    if (resumeJob >= 0) {
+                        int j = resumeJob;
+                        resumeJob = -1;
+                        set(j, resumeT, "back, tower dry");
+                        return;
+                    }
+                    // v1.9 fix: no return here, the job choice below gives EXPLORE a target (lc25m returned with a
+                    // null target and the unit threw on it, one lost turn each time)
+                    set(Plan.EXPLORE, null, "tower dry");
+                } else {
+                    MapLocation t = Mem.towerFor(30, ty.paintCapacity - paint);
+                    if (t == null) set(Plan.EXPLORE, null, "no tower with paint");
+                    else {
+                        set(Plan.REFILL, t, "other tower");
+                        return;
+                    }
                 }
             }
         }
@@ -124,6 +152,9 @@ public class Jobs {
                 return Mem.code(tgt.x, tgt.y) == Mem.ENEMY ? null : "paint gone";
             case Plan.PAINT:
                 return Mem.code(tgt.x, tgt.y) == Mem.EMPTY ? null : "painted";
+            case Plan.RING:
+                if (Mem.ringSite == null) return "ring done";
+                return r - since > Plan.RING_MAX ? "ring timeout" : null;
             default:
                 return null;
         }
@@ -156,6 +187,13 @@ public class Jobs {
             if (s >= 0 && Plan.attackOk(G.type, Mem.ttype[s], et)) consider(Plan.ATTACK, et, 0, "enemy tower");
         }
         consider(Plan.PAINT, Mem.nearestEmpty, 0, "empty tile");
+        // v1.9 supply, step 3: chips piling up and the level-two money tower at home has no ring: paint it, so the tower
+        // can blow itself up and come back with 500 paint whenever we have 2000 chips (it has no paint income)
+        if (r > Plan.RING_ROUND && paint >= Plan.RING_PAINT && G.rc.getMoney() >= Plan.RING_CHIPS) {
+            Soldier.ringCheck();
+            if (Mem.ringSite != null) consider(Plan.RING, Mem.ringSite, Unit.soldiersNear(Mem.ringSite, 8)
+                    - (G.here.distanceSquaredTo(Mem.ringSite) <= 8 ? 1 : 0), "home ring");
+        }
     }
 
     static void mopperJobs() throws GameActionException {

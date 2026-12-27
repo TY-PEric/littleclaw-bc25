@@ -17,9 +17,11 @@ public class Soldier {
         switch (Jobs.job) {
             case Plan.REFILL:
                 if (!Unit.refill(t)) Jobs.set(Plan.EXPLORE, null, "tower gone");
+                if (Jobs.rbWait > 0 && fixRing(t)) { G.trig[1]++; Jobs.rbWait = 1; }   // v1.9 supply, step 2: keep waiting while fixing
                 Micro.paintAny();
                 break;
             case Plan.TOWER: buildTower(t); break;
+            case Plan.RING: ring(t); break;
             case Plan.SRP: buildSrp(t); break;
             case Plan.ATTACK: Micro.soldierHitTower(t); break;
             case Plan.PAINT:
@@ -35,6 +37,98 @@ public class Soldier {
         }
         G.prof();
         Comms.unitReport();
+    }
+
+    /** v1.9 supply, step 2: waiting next to a dry tower for it to rebuild, paint one tile of its ring that has the
+     *  wrong ally colour or no paint (enemy paint needs a mopper); returns true if it painted */
+    static boolean fixRing(MapLocation c) throws GameActionException {
+        if (c == null || !G.rc.isActionReady()) return false;
+        int s = Mem.slotAt(c);
+        if (s < 0) return false;
+        int tt = Mem.ttype[s];
+        int pat = tt == 0 ? Mem.PAT_PAINT : (tt == 1 ? Mem.PAT_MONEY : Mem.PAT_DEF);
+        MapLocation best = null;
+        boolean bsec = false;
+        int bd = 99;
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dy = -2; dy <= 2; dy++) {
+                if (dx == 0 && dy == 0) continue;
+                MapLocation l = new MapLocation(c.x + dx, c.y + dy);
+                if (!G.rc.canSenseLocation(l)) continue;
+                PaintType p = G.rc.senseMapInfo(l).getPaint();
+                if (p.isEnemy()) continue;
+                boolean sec = ((pat >> ((dx + 2) * 5 + (dy + 2))) & 1) != 0;
+                if (p == (sec ? PaintType.ALLY_SECONDARY : PaintType.ALLY_PRIMARY)) continue;
+                int d = G.here.distanceSquaredTo(l);
+                if (d < bd && G.rc.canAttack(l)) { bd = d; best = l; bsec = sec; }
+            }
+        }
+        if (best == null) return false;
+        G.rc.attack(best, bsec);
+        G.why("refill", c, "fix ring " + best.x + "," + best.y);
+        return true;
+    }
+
+    /** v1.9 supply, step 3: is there a level-two ally money tower in sight whose ring has a tile we can fix (wrong
+     *  ally colour or empty, no enemy paint on it)? Sets Mem.ringSite; looks at most every 5 rounds. */
+    static void ringCheck() throws GameActionException {
+        if (G.round - Mem.ringSeen < 5) return;
+        Mem.ringSeen = G.round;
+        RobotInfo[] rs = Mem.robots;
+        if (rs == null) return;
+        for (int k = rs.length; --k >= 0; ) {
+            RobotInfo r = rs[k];
+            if (r.team != G.me || r.type != UnitType.LEVEL_TWO_MONEY_TOWER) continue;
+            Mem.ringSite = ringNext(r.location) != null && !ringEnemy ? r.location : null;
+            return;
+        }
+        if (Mem.ringSite != null && G.rc.canSenseLocation(Mem.ringSite)) Mem.ringSite = null;
+    }
+
+    static boolean ringEnemy;
+
+    /** nearest tile of the money ring around c that we can fix, or null; ringEnemy = some ring tile has enemy paint */
+    static MapLocation ringNext(MapLocation c) throws GameActionException {
+        int pat = Mem.PAT_MONEY;
+        MapLocation best = null;
+        int bd = 1 << 30;
+        ringEnemy = false;
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dy = -2; dy <= 2; dy++) {
+                if (dx == 0 && dy == 0) continue;
+                MapLocation l = new MapLocation(c.x + dx, c.y + dy);
+                if (!G.rc.canSenseLocation(l)) continue;
+                MapInfo mi = G.rc.senseMapInfo(l);
+                if (!mi.isPassable()) continue;
+                PaintType p = mi.getPaint();
+                if (p.isEnemy()) { ringEnemy = true; continue; }
+                boolean sec = ((pat >> ((dx + 2) * 5 + (dy + 2))) & 1) != 0;
+                if (p == (sec ? PaintType.ALLY_SECONDARY : PaintType.ALLY_PRIMARY)) continue;
+                int d = G.here.distanceSquaredTo(l);
+                if (d < bd) { bd = d; best = l; ringSec = sec; }
+            }
+        }
+        return best;
+    }
+
+    static boolean ringSec;
+
+    static void ring(MapLocation c) throws GameActionException {
+        MapLocation l = ringNext(c);
+        if (l == null || ringEnemy) {
+            Mem.ringSite = null;
+            Jobs.set(Plan.EXPLORE, null, ringEnemy ? "ring has enemy paint" : "ring done");
+            if (G.here.distanceSquaredTo(c) > 2) Nav.goTo(c);   // end next to it, so it can rebuild
+            return;
+        }
+        if (G.rc.isActionReady() && G.rc.canAttack(l)) {
+            G.rc.attack(l, ringSec);
+            Jobs.progress();
+            G.why("ring", c, "painted " + l.x + "," + l.y);
+            l = ringNext(c);
+            if (l == null) return;
+        } else G.why("ring", c, "going to " + l.x + "," + l.y);
+        if (G.here.distanceSquaredTo(l) > 2) Nav.goTo(l);
     }
 
     // ---------------- patterns ----------------

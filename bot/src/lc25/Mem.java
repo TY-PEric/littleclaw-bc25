@@ -20,6 +20,9 @@ public class Mem {
     static int[] changed = new int[MAXR];      // round its owner, type or dirty flag last changed
     static int[] sentAt = new int[MAXR];       // newest change already told to the tower we last talked to
     static int[] blockedUntil = new int[MAXR]; // soldiers skip this ruin until then
+    static MapLocation ringSite;               // v1.9 supply, step 3: a level-2 ally money tower whose ring is unfinished
+    static int ringSeen;                       // round ringSite was last checked
+    static int[] noRb = new int[MAXR];         // v1.9 supply: ally tower is no rebuild target until then (level 2+: never)
 
     static int sym = 7, symReported = 7;       // bit0 rotation, bit1 mirror x, bit2 mirror y
 
@@ -187,6 +190,10 @@ public class Mem {
                 int s = slotOf(r.location);
                 boolean mine = r.team == G.me;
                 setRuin(s, mine ? 1 : 2, typeCode(ty), r.paintAmount, rnd);
+                if (mine && s >= 0) {
+                    if (ty.level > 1 && ty != UnitType.LEVEL_TWO_MONEY_TOWER) noRb[s] = Integer.MAX_VALUE;   // v1.9 step 3b
+                    else if (noRb[s] == Integer.MAX_VALUE) noRb[s] = 0;
+                }
                 if (!mine) {
                     int d = h.distanceSquaredTo(r.location);
                     if (d < bestT) { bestT = d; tw = r; }
@@ -233,17 +240,33 @@ public class Mem {
     }
 
     /** nearest ally tower with at least minPaint when last seen; non-paint towers count as d*3/2+8 */
-    static MapLocation towerFor(int minPaint) {
+    /** v1.8 (refill module): the tower to refill at. Any of our towers gives paint (money towers too, and since
+     *  rebuilds they often hold 500); cost = steps there + one step per 10 paint it is short of what I want. */
+    static MapLocation towerFor(int minPaint, int want) {
         MapLocation h = G.here, best = null;
         int bd = 99999;
+        boolean rich = G.rc.getMoney() >= Plan.REBUILD_CHIPS;
         for (int s = nRuin; --s >= 0; ) {
-            if (owner[s] != 1 || tpaint[s] < minPaint) continue;
-            int d = h.distanceSquaredTo(ruin[s]);
-            if (ttype[s] != 0) d = d * 3 / 2 + 8;
-            if (d < bd) { bd = d; best = ruin[s]; }
+            if (owner[s] != 1) continue;
+            int tp = tpaint[s], extra = 0;
+            // v1.9 supply: a dry tower we can rebuild gives a fresh 500 as soon as someone stands next to it
+            if (tp < minPaint) {
+                if (!rich || !rebuildable(s)) continue;
+                tp = 500;
+                extra = 2;
+            }
+            MapLocation r = ruin[s];
+            int d = Math.max(Math.abs(r.x - h.x), Math.abs(r.y - h.y)) + extra + (tp < want ? (want - tp) / 10 : 0);
+            if (d < bd) { bd = d; best = r; }
         }
         return best;
     }
+
+    /** v1.9 supply: an ally tower low enough on paint to blow itself up and rebuild (Tower.rebuild), not flagged */
+    static boolean rebuildable(int s) {
+        return owner[s] == 1 && noRb[s] <= G.round && tpaint[s] < (ttype[s] == 1 ? UnitType.SOLDIER.paintCost : Plan.REBUILD_PAINT);
+    }
+
 
     // one pass over the ruin table per turn (ruinPass): nearest known free ruin, enemy tower, dirty ruin
     static MapLocation knownFree, knownEnemy, knownDirty;
