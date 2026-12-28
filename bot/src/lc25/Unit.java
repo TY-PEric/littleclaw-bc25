@@ -39,6 +39,7 @@ public class Unit {
         Comms.read();
         if (G.BIG && G.round != G.spawnRound) Mem.markCells();   // v1.13 expansion
         Mem.mirrorRuins();   // v1.12 towers
+        Mem.guessTowers();   // lc25
         Mem.ruinPass(G.type == UnitType.MOPPER ? Plan.CLEAN_SEEK_R : Plan.SEEK_R, G.type == UnitType.SOLDIER ? null : Jobs.skipClean);
         completeAdjacent();
         G.prof();

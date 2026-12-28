@@ -91,6 +91,7 @@ public class Keep {
         int best = 1 << 20;
         for (int k = Mem.nRuin; --k >= 0; ) {
             if (Mem.owner[k] != 1 || Mem.ttype[k] == 2 || Mem.noRb[k] == Integer.MAX_VALUE || no[k] > r) continue;
+            if (r >= Plan.PUSH_FROM && k != f0 && k != f1) continue;   // so1: chips pay for one forge at a time
             MapLocation l = Mem.ruin[k];
             int d = G.cheb(h, l);
             if (d > FAR || d >= best || out(k, l, d)) continue;

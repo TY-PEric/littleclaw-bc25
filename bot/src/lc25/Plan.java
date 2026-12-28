@@ -55,6 +55,7 @@ public class Plan {
 
     /** lc25eo: soldiers with no job hit enemy towers: from this round, this far, with this much paint and health to start, down to this much paint */
     static final int PUSH_FROM = 150, PUSH_FAR = 30, PUSH_PAINT = 100, PUSH_HP = 150, PUSH_STAY = 10;
+    static final int PUSH_IDLE = 3;   // so1: turns with nothing to do before it goes, search for a pattern place through or not
 
     static final int DIST_W = 2;          // score lost per tile of Chebyshev distance
     static final int CROWD = 25;          // per ally of the same type already at the target
@@ -105,7 +106,7 @@ public class Plan {
         if (t == UnitType.SPLASHER) return hp > 90 && paint >= 50;
         if (t != UnitType.SOLDIER) return false;
         if (rushNow()) return hp >= 100 && paint >= 30;
-        return hp >= 150 && paint >= 60 && Unit.alliesNear(tower, 25) >= 1;
+        return hp >= 150 && paint >= 60 && (G.round >= PUSH_FROM || Unit.alliesNear(tower, 25) >= 1);   // so1
     }
 
     static int retreatHp(UnitType t) { return t == UnitType.SPLASHER ? 60 : (rushNow() ? 50 : 80); }
@@ -120,8 +121,10 @@ public class Plan {
     static boolean threat() { return Mem.nEnemyUnits >= (TURTLE ? 1 : 3); }
 
     static final int THIN_BIG = 200, THIN_MID = 150;
+    static final int LATE_SOL = 5;       // so1: late towers make soldiers (2 units of 5) while fewer than this are in sight
     static final int STEP_FROM = 60;     // units born after this round step off at once
     static final int FAR_SKIP = 60;      // rounds a ruin or tower is left alone after I came no nearer to it, or found nothing to do there
+    static final int GUESS_FROM = 100, GUESS_OLD = 60;   // lc25: from this round the copies of our towers' ruins count as enemy towers
     static final int FRONT_FROM = 100;   // a splasher without a job goes to the front from this round
     /** lc25eo: late units. A unit standing next to our own costs both a paint a turn, a fifth of all paint we put into units in rounds 200-300 (the
      *  champion an eighth), and nearly half of our soldiers have nothing to do by then: splashers, and the others only where few are about */
@@ -136,7 +139,7 @@ public class Plan {
         }
         if ((Mem.nEnemyUnits > 0 || Mem.nEnemyPaint >= 4) && moppers * 3 <= spawned && m < 2) return UnitType.MOPPER;
         int k5 = (spawned + G.id) % 5;
-        UnitType t = k5 == 2 && m < 3 ? UnitType.MOPPER : k5 == 0 && s < 2 ? UnitType.SOLDIER : UnitType.SPLASHER;
+        UnitType t = k5 == 2 && m < 3 ? UnitType.MOPPER : k5 == 0 && s < 2 || (k5 == 0 || k5 == 3) && s < LATE_SOL ? UnitType.SOLDIER : UnitType.SPLASHER;   // so1
         // a money or defense tower makes no paint: what it has left goes into what it can pay for
         if (paint < t.paintCost && G.rc.getType().paintPerTurn == 0) t = paint >= 200 && s < 3 ? UnitType.SOLDIER : UnitType.MOPPER;
         return t;

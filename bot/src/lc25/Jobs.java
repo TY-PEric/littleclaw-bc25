@@ -218,7 +218,7 @@ public class Jobs {
         }
         if (!locked(job) || tgt == null) {
             // lc25eo: the tower I keep: no search for anything else while it holds (a turn short of bytecodes sent him exploring and back: 60 stints of 3 turns a game)
-            if (ty == UnitType.SPLASHER && G.round >= Plan.FRONT_FROM) {
+            if (ty != UnitType.SOLDIER && G.round >= Plan.FRONT_FROM) {   // lc25: moppers too
                 MapLocation f = Splasher.toFront();
                 if (f != null) { set(Plan.EXPLORE, f, "to the front"); return; }
             }
@@ -229,14 +229,18 @@ public class Jobs {
                 MapLocation k = Keep.find();   // lc25eo: the forge first
                 if (k != null) { set(Plan.KEEP, k, "nothing better"); return; }
             }
+            idleN = G.round - idleAt <= 2 ? idleN + 1 : 0;   // so1: rule check-up
+            idleAt = G.round;
             if (ty == UnitType.SOLDIER && G.round >= Plan.PUSH_FROM && paint >= Plan.PUSH_PAINT && G.rc.getHealth() >= Plan.PUSH_HP
-                    && (ex == null || ex != Site.t) && Site.stage == 0 && G.round < Site.next) {
+                    && (ex == null || ex != Site.t) && (Site.stage == 0 && G.round < Site.next || idleN >= Plan.PUSH_IDLE)) {   // so1
                 MapLocation e = pushTower();
                 if (e != null) { set(Plan.ATTACK, e, "push"); return; }
             }
             set(Plan.EXPLORE, ex, ex != null && ex == Site.t ? "to a site" : "nothing better");
         }
     }
+
+    static int idleAt = -9, idleN;   // so1: turns in a row with nothing to do
 
     static MapLocation pushTower() {
         MapLocation h = G.here, best = null;
@@ -279,6 +283,7 @@ public class Jobs {
             case Plan.ATTACK: {
                 int s = Mem.slotAt(tgt);
                 if (s < 0 || Mem.owner[s] != 2) return "enemy tower gone";
+                if (Mem.ttype[s] == 2 && G.type == UnitType.SOLDIER && !Plan.rushNow()) return "a defense tower";   // lc25
                 if (G.rc.getHealth() < Plan.retreatHp(G.type)) return "low hp";
                 return null;
             }

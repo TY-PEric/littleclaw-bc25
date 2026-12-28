@@ -29,6 +29,7 @@ public class Tower {
         Mem.senseUnits();
         Comms.read();
         Mem.mirrorRuins();   // v1.12 towers
+        Mem.guessTowers();   // lc25
         Micro.towerShoot();
         spawn();
         rebuild();

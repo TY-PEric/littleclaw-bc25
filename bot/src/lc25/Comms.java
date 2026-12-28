@@ -268,7 +268,7 @@ public class Comms {
     static int rot;
     static int newId = -1, newRound = -10;   // v1.12 towers: the unit this tower built last
     static int[] freeS = new int[Mem.MAXR];
-    static int[] newsS = new int[12], nearS = new int[5];   // lc25el: facts changed lately; the nearest free ruins
+    static int[] newsS = new int[12], nearS = new int[8];   // lc25el: facts changed lately; the nearest free ruins
     static int nNews, nNear;
     static int[] inReach = new int[24], wasReach = new int[24];   // lc25el: units in reach last turn
     static int nReach;
@@ -321,7 +321,19 @@ public class Comms {
         nNear = 0;
         if (G.round - newRound <= 2) {   // a unit built this turn or the last two: its nearest free ruins
             int from = -1;
-            while (nNear < 5) {
+            int e0 = 1 << 30, e1 = e0, e2 = e0;   // lc25: the three nearest enemy towers
+            if (G.round == newRound && G.round >= Plan.GUESS_FROM) for (int s = n; --s >= 0; ) {
+                if (Mem.owner[s] != 2) continue;
+                int key = G.cheb(G.here, Mem.ruin[s]) * 128 + s;
+                if (key < e0) { e2 = e1; e1 = e0; e0 = key; }
+                else if (key < e1) { e2 = e1; e1 = key; }
+                else if (key < e2) e2 = key;
+            }
+            if (e0 != 1 << 30) nearS[nNear++] = e0 & 127;
+            if (e1 != 1 << 30) nearS[nNear++] = e1 & 127;
+            if (e2 != 1 << 30) nearS[nNear++] = e2 & 127;
+            int cap = nNear + 5;
+            while (nNear < cap) {
                 int best = 1 << 30, bs = -1;
                 for (int k = nf; --k >= 0; ) {
                     int s = freeS[k], key = G.cheb(G.here, Mem.ruin[s]) * 128 + s;
@@ -368,12 +380,16 @@ public class Comms {
                     sent++;
                 }
             }
+            boolean told1 = false;
             for (int j = 0; j < per && sent < 16 && Clock.getBytecodesLeft() > 2500; j++) {   // ne05
                 int msg;
                 if (j < words) {
                     msg = j >= Mem.NW ? Scout.msgIf(j - Mem.NW) : (Mem.cellSeen[j] == 0 ? 0 : cellMsg(j));
                     if (msg == 0) continue;
-                } else if (j == words && ((G.round + r.ID) & 7) == 0) msg = symMsg();
+                } else if (j == words && !told1 && (((G.round + r.ID) & 7) == 0 || fresh && G.round == newRound && (Mem.sym & Mem.sym - 1) == 0)) {   // lc25
+                    msg = symMsg();
+                    if (fresh) { told1 = true; per++; words++; }
+                }
                 else {
                     // lc25el: a new unit hears the nearest free ruins first; the others, every other fact, what changed lately
                     int q = rot * 7 + r.ID + j, s;

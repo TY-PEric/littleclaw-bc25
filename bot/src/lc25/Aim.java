@@ -9,7 +9,7 @@ public class Aim {
     static final int MIN = 3;    // fewest enemy tiles worth a splash
     static final int GOOD = 5;   // taken at once
     static final int FAR = 3;    // so many more a few steps away are worth the walk
-    static final int TRIP = 5;   // fewest on a refill trip
+    static final int TRIP = 4;   // fewest on a refill trip
 
     // 7x7 around me packed in a long, bit (dy + 3) * 7 + dx + 3: the centres in reach (r2 4) from here, and after a step in each of G.DIRS
     static final long HERE = 282524582912L;
@@ -53,16 +53,64 @@ public class Aim {
         int H = G.H, hx = G.here.x, w = d + 2;
         long full = (1L << G.W) - 1, col = hx >= w ? (2L << 2 * w) - 1 << hx - w : (2L << 2 * w) - 1 >>> w - hx, any = 0;
         for (int y = hi + 2 < H ? hi + 2 : H - 1, z = lo > 2 ? lo - 2 : 0; y >= z; y--) any |= s[y];
-        if ((any & col) == 0) for (int i = hi - lo; i >= 0; i--) m[i] = full;
-        else {
-            long a = lo > 1 ? s[lo - 2] : 0, b = lo > 0 ? s[lo - 1] : 0, c = s[lo], e = lo + 1 < H ? s[lo + 1] : 0;
-            for (int y = lo, i = 0; y <= hi; y++, i++) {
-                long f = y + 2 < H ? s[y + 2] : 0, n = b | c | e;
-                m[i] = ~(n | n << 1 | n >>> 1 | c << 2 | c >>> 2 | a | f) & full;
-                a = b; b = c; c = e; e = f;
-            }
-        }
+        sec = (any & col) != 0;
+        if (!sec) for (int i = hi - lo; i >= 0; i--) m[i] = full;
+        else mask(s, lo, hi);
         if (G.round < badUntil) cut(badX, badY, lo, hi);
+    }
+
+    static boolean sec;   // secondary paint of ours about: some centres were left out
+
+    static void mask(long[] s, int lo, int hi) {
+        int H = G.H;
+        long full = (1L << G.W) - 1, a = lo > 1 ? s[lo - 2] : 0, b = lo > 0 ? s[lo - 1] : 0, c = s[lo], e = lo + 1 < H ? s[lo + 1] : 0;
+        long[] m = al;
+        for (int y = lo, i = 0; y <= hi; y++, i++) {
+            long f = y + 2 < H ? s[y + 2] : 0, n = b | c | e;
+            m[i] = ~(n | n << 1 | n >>> 1 | c << 2 | c >>> 2 | a | f) & full;
+            a = b; b = c; c = e; e = f;
+        }
+    }
+
+    static final long[] ks = new long[64];
+
+    /** the mask again, with only the secondary paint that is in use: patterns begun or done with no enemy tile in them, the rings of free ruins the enemy
+     *  has not painted on, those of money towers with a soldier of ours beside them (Keep) */
+    static void loosen(int lo, int hi) {
+        int H = G.H, a = lo > 2 ? lo - 2 : 0, z = hi + 2 < H ? hi + 2 : H - 1;
+        long[] q = ks, K = Mem.bbK, C = Mem.bbC, E = Mem.bbE, s = Mem.bbS;
+        for (int y = z; y >= a; y--) q[y] = 0;
+        for (int y = a > 4 ? a - 2 : 2, w = z + 2 < H - 2 ? z + 2 : H - 3; y <= w; y++) {
+            long c = K[y] | C[y];
+            if (c == 0) continue;
+            long e = E[y - 2] | E[y - 1] | E[y] | E[y + 1] | E[y + 2];
+            if (e != 0) {
+                e |= e << 1 | e >>> 1;
+                if ((c &= ~(e | e << 1 | e >>> 1)) == 0) continue;
+            }
+            c |= c << 1 | c >>> 1;
+            c |= c << 1 | c >>> 1;
+            for (int j = y - 2 > a ? y - 2 : a, m = y + 2 < z ? y + 2 : z; j <= m; j++) q[j] |= c;
+        }
+        for (int k = Mem.nFr; --k >= 0; ) {
+            int f = Mem.frS[k];
+            if (Mem.owner[f] == 0 && Mem.dirty[f] == 0) square(Mem.ruin[f], a, z);
+        }
+        RobotInfo[] rs = Mem.robots;
+        for (int k = rs.length; --k >= 0; ) {
+            RobotInfo t = rs[k];
+            if (t.type.moneyPerTurn == 0 || t.team != G.me) continue;
+            for (int i = rs.length; --i >= 0; )
+                if (rs[i].type == UnitType.SOLDIER && rs[i].team == G.me && rs[i].location.distanceSquaredTo(t.location) <= 8) { square(t.location, a, z); break; }
+        }
+        for (int y = z; y >= a; y--) q[y] &= s[y];
+        mask(q, lo, hi);
+        if (G.round < badUntil) cut(badX, badY, lo, hi);
+    }
+
+    static void square(MapLocation l, int a, int z) {
+        long m = 31L << l.x - 2;
+        for (int y = l.y - 2 > a ? l.y - 2 : a, w = l.y + 2 < z ? l.y + 2 : z; y <= w; y++) ks[y] |= m;
     }
 
     /** from afar: not next to an enemy tower (the pathing stops at the edge of its range), nor next to another splasher of ours */
@@ -217,8 +265,14 @@ public class Aim {
             boolean wide = goal == null && !bare() && Clock.getBytecodesLeft() > 8000;   // ne05
             int w = wide ? 5 : 3, lo = hy > w ? hy - w : 0, hi = hy + w < H ? hy + w : H - 1;
             tables(lo, hi, w);
-            best(hy > 3 ? hy - 3 : 0, hy + 3 < H ? hy + 3 : H - 1, u, 3);
+            int l3 = hy > 3 ? hy - 3 : 0, h3 = hy + 3 < H ? hy + 3 : H - 1;
+            best(l3, h3, u, 3);
             int v = fv, x = fx, y = fy;
+            if (v < GOOD && sec && Clock.getBytecodesLeft() > 7000) {
+                loosen(lo, hi);
+                best(l3, h3, u, 3);
+                if (fv >= MIN && fv >= v + 2) { v = fv; x = fx; y = fy; }
+            }
             if (goal != null && v < count(goal.x, goal.y)) {
                 // in reach and not offered: one of us has laid a secondary tile next to it since
                 int i = goal.x - hx + 3, j = goal.y - hy + 3;
@@ -234,24 +288,29 @@ public class Aim {
                 if (goal != null && (lev >= v + FAR || v < MIN)) { walk(); return true; }
             }
             if (v >= MIN) {
-                int b = (y - hy + 3) * 7 + x - hx + 3;
-                if ((HERE >>> b & 1) == 0) {
-                    int bc = 1 << 30;
-                    Direction bd = null;
-                    for (int d = 8; --d >= 0; ) {
-                        if ((fm >> d & 1) == 0 || (STEP[d] >>> b & 1) == 0) continue;
-                        int q = Nav.stepCost(G.here.add(G.DIRS[d]));
-                        if (q < bc) { bc = q; bd = G.DIRS[d]; }
-                    }
-                    if (bd != null) Nav.move(bd);
-                }
-                fire(x, y, v);
+                shoot(x, y, v, fm);
                 if (rc.isMovementReady() && Clock.getBytecodesLeft() > 8000) next();   // ne05
                 return true;
             }
         } else if (goal == null && Clock.getBytecodesLeft() > 8000) next();   // ne05
         if (goal != null) { walk(); return true; }
         return false;
+    }
+
+    /** a splash at (x, y), after a step if it takes one (fm: the steps allowed) */
+    static void shoot(int x, int y, int v, int fm) throws GameActionException {
+        int b = (y - G.here.y + 3) * 7 + x - G.here.x + 3;
+        if ((HERE >>> b & 1) == 0) {
+            int bc = 1 << 30;
+            Direction bd = null;
+            for (int d = 8; --d >= 0; ) {
+                if ((fm >> d & 1) == 0 || (STEP[d] >>> b & 1) == 0) continue;
+                int q = Nav.stepCost(G.here.add(G.DIRS[d]));
+                if (q < bc) { bc = q; bd = G.DIRS[d]; }
+            }
+            if (bd != null) Nav.move(bd);
+        }
+        fire(x, y, v);
     }
 
     /** the next goal while the splash cools */
@@ -265,6 +324,12 @@ public class Aim {
         if (v < GOOD) {
             best(lo, hi, 0, 7);
             if (fv > v) { v = fv; x = fx; y = fy; }
+        }
+        if (v < GOOD && sec && Clock.getBytecodesLeft() > 6500) {
+            loosen(lo, hi);
+            afar(lo, hi);
+            best(lo, hi, 0, 7);
+            if (fv >= v + 2) { v = fv; x = fx; y = fy; }
         }
         if (v >= MIN) { aim(x, y, v); if (G.rc.isMovementReady()) walk(); }
         else setBare();
@@ -297,18 +362,44 @@ public class Aim {
         G.why(Plan.NAMES[Jobs.job], c, "splash score " + v);
     }
 
-    /** on a refill trip of 5+ steps: a good one in reach, if the paint left still gets me home */
+    /** on a refill trip: a good one in reach, if the paint left covers the way. Within 4 steps of the tower only a big one: it cools 5 turns before I can draw paint */
     static void onTrip(MapLocation tower) throws GameActionException {
-        if (tower == null || !G.rc.isActionReady() || Mem.nEnemyPaint < TRIP) return;
-        int d = G.cheb(G.here, tower), hy = G.here.y;
-        if (d < 5 || G.rc.getPaint() < 55 + 2 * d) return;
-        int lo = hy > 2 ? hy - 2 : 0, hi = hy + 2 < G.H ? hy + 2 : G.H - 1;
-        allow(lo, hi, 2);
-        planes(Mem.bbE, lo, hi, false);
-        fv = TRIP - 1;
-        fx = -1;
-        find(lo, hi, HERE, 2, false);
-        if (fx >= 0) fire(fx, fy, fv);
+        RobotController rc = G.rc;
+        int paint = rc.getPaint();
+        if (tower == null || paint < 55 || !rc.isActionReady() || Mem.nEnemyPaint < MIN || Clock.getBytecodesLeft() < 7500) return;
+        int far = G.cheb(G.here, tower), hy = G.here.y, H = G.H;
+        if (paint - 50 < home(tower, far)) return;
+        long u = HERE;
+        int fm = 0;
+        if (rc.isMovementReady()) {
+            boolean out = Mem.net > 0 && !Nav.inTowerRange(G.here);
+            for (int d = 8; --d >= 0; )
+                if (rc.canMove(G.DIRS[d]) && !(out && Nav.inTowerRange(G.here.add(G.DIRS[d])))) { fm |= 1 << d; u |= STEP[d]; }
+        }
+        int lo = hy > 3 ? hy - 3 : 0, hi = hy + 3 < H ? hy + 3 : H - 1;
+        tables(lo, hi, 3);
+        best(lo, hi, u, 3);
+        int v = fv, x = fx, y = fy;
+        if (v < GOOD && sec) {
+            loosen(lo, hi);
+            best(lo, hi, u, 3);
+            if (fv >= v + 2) { v = fv; x = fx; y = fy; }
+        }
+        if (v >= (far < 5 ? BIG : TRIP)) shoot(x, y, v, fm);
+    }
+
+    static final int BIG = 7;    // near the tower it goes to
+
+    /** the paint the way to t takes on a straight line, by the ground as I know it: so empty a unit needs nearly two turns a step */
+    static int home(MapLocation t, int d) {
+        int n = 5 + d / 4, hx = G.here.x, hy = G.here.y, dx = t.x - hx, dy = t.y - hy, w = G.W;
+        char[] tl = Mem.tile;
+        for (int i = d; --i > 0; ) {
+            int c = tl[(hy + dy * i / d) * w + hx + dx * i / d] & 7;
+            if (c == Mem.ENEMY) n += 4;
+            else if (c == Mem.EMPTY || c == Mem.UNK) n += 2;
+        }
+        return n;
     }
 
     static int near;   // turns at the ruin of the job with nothing to splash
