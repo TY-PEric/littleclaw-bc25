@@ -19,7 +19,7 @@ public class Micro {
             int s = r.health * 4 + (r.type == UnitType.MOPPER ? 200 : 0);
             if (s < bs) { bs = s; best = r; }
         }
-        if (best != null && G.rc.canAttack(best.location)) G.rc.attack(best.location);   // lc25
+        if (best != null && G.rc.canAttack(best.location)) G.rc.attack(best.location);   // ne01
         if (any && G.rc.canAttack(null)) G.rc.attack(null);
     }
 
@@ -172,7 +172,7 @@ public class Micro {
                 if (!G.rc.canAttack(c)) continue;
                 bs = v; best = c;
             }
-            if (best != null && G.rc.canAttack(best)) {   // lc25
+            if (best != null && Clock.getBytecodesLeft() >= 250 && G.rc.canAttack(best)) {   // lc25
                 G.rc.attack(best, false);
                 Jobs.progress();
                 G.why("clean", ru, "splashed " + bs + " enemy tiles");
@@ -299,7 +299,7 @@ public class Micro {
     /** swing if it hits 2+ enemies, else drain an adjacent enemy, else clean adjacent enemy paint (tiles in the
      *  5x5 around focus first, then those of patterns being painted), else give paint to a low ally */
     static boolean mop(MapLocation focus) throws GameActionException {
-        if (!G.rc.isActionReady()) return false;
+        if (!G.rc.isActionReady() || Clock.getBytecodesLeft() < 2000) return false;   // lc25
         RobotInfo[] rs = Mem.robots;
         MapLocation h = G.here;
         Direction bestDir = null;
@@ -313,7 +313,7 @@ public class Micro {
             }
             if (hits > bestHits) { bestHits = hits; bestDir = d; }
         }
-        if (bestDir != null && G.rc.canMopSwing(bestDir)) {
+        if (bestDir != null && Clock.getBytecodesLeft() >= 250 && G.rc.canMopSwing(bestDir)) {   // lc25
             G.rc.mopSwing(bestDir);
             G.why("swing", h.add(bestDir), bestHits + " enemies");
             return true;
@@ -327,7 +327,7 @@ public class Micro {
             int p = r.paintAmount + (r.type == UnitType.SOLDIER ? 30 : 0);
             if (p > bp && G.rc.canAttack(r.location)) { bp = p; tgt = r; }
         }
-        if (tgt != null && G.rc.canAttack(tgt.location)) {   // lc25
+        if (tgt != null && Clock.getBytecodesLeft() >= 250 && G.rc.canAttack(tgt.location)) {   // lc25
             G.rc.attack(tgt.location);
             G.why("mop unit", tgt.location, G.tname(tgt.type));
             return true;
@@ -351,7 +351,7 @@ public class Micro {
                 if (s > bs) { bs = s; best = new MapLocation(x, y); }
             }
         }
-        if (best != null && G.rc.canAttack(best)) {
+        if (best != null && Clock.getBytecodesLeft() >= 250 && G.rc.canAttack(best)) {   // lc25
             G.rc.attack(best);
             Mem.setCode(best, Mem.EMPTY);
             Jobs.progress();
@@ -371,7 +371,7 @@ public class Micro {
             }
             if (low != null) {
                 int amt = Math.min(mine - 40, low.type.paintCapacity - low.paintAmount);
-                if (amt > 0 && G.rc.canTransferPaint(low.location, amt)) {
+                if (amt > 0 && Clock.getBytecodesLeft() >= 250 && G.rc.canTransferPaint(low.location, amt)) {   // lc25
                     G.rc.transferPaint(low.location, amt);
                     G.why("give paint", low.location, amt + "");
                     return true;
@@ -399,7 +399,7 @@ public class Micro {
      *  as our paint there says, else the one to come next; a single tile already keeps the enemy from finishing it without
      *  a mopper), then what a resource pattern begun by one of ours needs, then plain ground if it may (Plan.groundOk) */
     static void paintAny() throws GameActionException {
-        if (!G.rc.isActionReady() || G.rc.getPaint() < 25) return;
+        if (!G.rc.isActionReady() || G.rc.getPaint() < 25 || Clock.getBytecodesLeft() < 2000) return;   // lc25
         int hx = G.here.x, hy = G.here.y, sh = hx - 5, W = G.W, H = G.H;
         int y0 = hy > 5 ? hy - 5 : 0, y1 = hy + 5 < H ? hy + 5 : H - 1;
         long[] bR = Mem.bbR, bK = Mem.bbK, bC = Mem.bbC;
@@ -458,7 +458,7 @@ public class Micro {
                 if (q != 0 && !Pat.clash(x, y, 25 - Integer.bitCount(Pat.wrong | Pat.unk)) && Soldier.dab(x, y, Pat.nearest(q, hx - x, hy - y))) return;
             }
         }
-        int paint = G.rc.getPaint();   // lc25
+        int paint = G.rc.getPaint();   // ne01
         if (Plan.lean() ? !Plan.leanGroundOk(paint) : !Plan.groundOk(paint)) return;
         long full = W >= 64 ? -1L : (1L << W) - 1;
         long[] bB = Mem.bbBad, bP = Mem.bbP, bS = Mem.bbS;
@@ -475,7 +475,7 @@ public class Micro {
         }
         if (bd == 99) return;
         MapLocation c = new MapLocation(bx, by);
-        if (!G.rc.canAttack(c)) return;
+        if (Clock.getBytecodesLeft() < 250 || !G.rc.canAttack(c)) return;   // lc25
         boolean sec = ground(bx, by);
         G.rc.attack(c, sec);
         Mem.setCode(bx, by, sec ? Mem.ALLY_S : Mem.ALLY_P);

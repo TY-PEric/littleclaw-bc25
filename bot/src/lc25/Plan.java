@@ -91,10 +91,10 @@ public class Plan {
     // of taking a job it cannot do (a MoneyTower soldier stood at an empty tile with 22 paint for 265 rounds).
     static int actMin(UnitType t) { return t == UnitType.SOLDIER ? 25 : (t == UnitType.SPLASHER ? 50 : 0); }
     static final int STEP_IN = 30;   // paint in the tower worth stepping next to it for (or what I still want, if less)
-    static final int TP_STALE = 45;   // lc25
+    static final int TP_STALE = 45;   // ne01
     static final int WAIT_R2 = 8;    // waiting for a tower to fill: within r2 8 of it, where no ally touches me
     static int refillLo(UnitType t) { return t == UnitType.SOLDIER ? 40 : (t == UnitType.MOPPER ? 25 : 60); }
-    static int refillHi(UnitType t) { return t == UnitType.SOLDIER ? 150 : (t == UnitType.MOPPER ? 80 : 250); }
+    static int refillHi(UnitType t) { return t == UnitType.SOLDIER ? 170 : (t == UnitType.MOPPER ? 85 : 265); }   // lc25
     static int towerMinPaint(UnitType t) { return t == UnitType.SOLDIER ? 60 : (t == UnitType.MOPPER ? 40 : 100); }
 
     /** may this unit start on an enemy tower of type tt (0 paint, 1 money, 2 defense)? */
@@ -264,7 +264,7 @@ public class Plan {
 
     /** chips a tower keeps back so soldiers can finish towers (1000 each) */
     static int chipReserve(int towerPaint) {
-        if (rushNow() || towerPaint >= 900) return 0;
+        if (rushNow() || towerPaint >= 700) return 0;   // lc25
         // v1.6 (economy group 3): from the third unit of each tower on, keep the next tower's 1000 also in the opening
         // (we spent the 2500 starting chips on about nine soldiers by round 15, finished patterns waited 20 rounds)
         return ((G.round > 60 || Tower.spawned >= 2) && G.rc.getNumberTowers() < 25) ? 1000 : 0;
@@ -405,26 +405,26 @@ public class Plan {
      *  tower's 120 paint brings 500, a pattern's 125 brings 3 a round to every tower. So until GROUND_BIG (maps of 2100+
      *  tiles) or GROUND_MID (1001+) a soldier paints plain ground only with a tower's worth and a walk's in hand, and goes
      *  looking for ruins instead */
-    static final int GROUND_BIG = 90, GROUND_MID = 85;   // lc25
+    static final int GROUND_BIG = 80, GROUND_MID = 70;   // lc25
     static int groundRound = -1;
     static boolean groundOk(int paint) {
-        if (G.type != UnitType.SOLDIER) return true;   // lc25
+        if (G.type != UnitType.SOLDIER) return true;   // ne01
         if (Jobs.job == Plan.REFILL) return false;
         if (groundRound < 0) {
             int a = G.W * G.H;
             groundRound = a >= 2100 ? GROUND_BIG : (a > 1000 ? GROUND_MID : 0);
         }
-        if (G.round >= groundRound) return true;   // lc25
+        if (G.round >= groundRound) return true;   // ne01
         boolean onTower = Jobs.job == Plan.TOWER;
-        if (Mem.richTowerD <= 14) return paint >= (onTower ? 110 : 55);
-        if (Mem.richTowerD <= 22) return paint >= (onTower ? 130 : 85);
-        return paint >= (G.BIG ? 135 : 105);
+        if (Mem.richTowerD <= 16) return paint >= (onTower ? 95 : 45);   // lc25
+        if (Mem.richTowerD <= 24) return paint >= (onTower ? 115 : 70);
+        return paint >= (G.BIG ? 120 : 90);
     }
     static boolean leanGroundOk(int paint) {
         if (Jobs.job == Plan.REFILL) return false;
-        if (Jobs.job == Plan.TOWER) return paint >= (G.BIG ? 160 : 145);
-        if (Mem.richTowerD <= 10) return paint >= 115;
-        return paint >= (G.BIG ? 150 : 135);
+        if (Jobs.job == Plan.TOWER) return paint >= (G.BIG ? 145 : 135);   // lc25
+        if (Mem.richTowerD <= 12) return paint >= 100;
+        return paint >= (G.BIG ? 135 : 120);
     }
 
     /** where a new unit is placed: the tile nearest the map center (rush: nearest the enemy's mirror of home) */

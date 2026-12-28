@@ -172,7 +172,7 @@ public class Keep {
         if (d > (near ? 2 : 8)) Nav.goTo(c);
         else Unit.settle(c, near ? 2 : 8);
         G.why("keep", c, near ? "next to it" : "stand by");
-        if (Clock.getBytecodesLeft() > 2500) Micro.paintAny();
+        if (Clock.getBytecodesLeft() > 3000) Micro.paintAny();   // lc25
     }
 
     static final boolean GUARD = true;

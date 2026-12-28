@@ -45,7 +45,7 @@ public class Scout {
             MapLocation l = Mem.ruin[s];
             int[] hw = lv == 2 ? HW8 : HW5;
             int x = l.x, y = l.y, rr = hw.length - 1;
-            int cy0 = (y - rr + 2) / 5;   // lc25
+            int cy0 = (y - rr + 2) / 5;   // ne01
             if (cy0 < 0) cy0 = 0;
             for (int cy = cy0; cy < ch; cy++) {
                 int dy = 5 * cy + 2 - y;
@@ -83,7 +83,7 @@ public class Scout {
             } else if (!mySide || cellOwn) return at;
         }
         if (mySide && rnd - noneOwn < 10) return null;
-        if (Clock.getBytecodesLeft() < 6500) return null;
+        if (Clock.getBytecodesLeft() < 7500) return null;   // lc25
         rows(mySide);
         if (sec >= 0 && away(sec) <= KEEP && pickCell(sec)) return at;
         for (int tries = 3; --tries >= 0; ) {

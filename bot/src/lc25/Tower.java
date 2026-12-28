@@ -117,10 +117,10 @@ public class Tower {
                 if (d < bd) { bd = d; best = l; }
             }
         }
-        if (best == null || !G.rc.canBuildRobot(t, best)) return;   // lc25
+        if (best == null || !G.rc.canBuildRobot(t, best)) return;   // ne01
         G.rc.buildRobot(t, best);
         spawned++;
-        RobotInfo nr = G.rc.canSenseLocation(best) ? G.rc.senseRobotAtLocation(best) : null;   // lc25
+        RobotInfo nr = G.rc.canSenseLocation(best) ? G.rc.senseRobotAtLocation(best) : null;   // ne01
         if (nr != null) { Comms.newId = nr.ID; Comms.newRound = G.round; }
         if (needMopper && t == UnitType.MOPPER) { lastMopperFor = G.round; G.trig[2]++; }
         if (t == UnitType.MOPPER) moppers++;

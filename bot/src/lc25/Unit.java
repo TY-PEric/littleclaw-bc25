@@ -45,7 +45,7 @@ public class Unit {
                 if (G.rc.canCompleteTowerPattern(tt, r)) {
                     G.rc.completeTowerPattern(tt, r);
                     int s = Mem.slotAt(r);
-                    if (s >= 0) { Mem.setRuin(s, 1, Mem.typeCode(tt), 500, G.round + 1); Mem.tpAt[s] = G.round; }   // lc25
+                    if (s >= 0) { Mem.setRuin(s, 1, Mem.typeCode(tt), 500, G.round + 1); Mem.tpAt[s] = G.round; }   // ne01
                     G.trig[2]++;
                     return;
                 }
@@ -87,7 +87,7 @@ public class Unit {
             if (G.here.distanceSquaredTo(t) <= 2) {
                 int want = G.type.paintCapacity - G.rc.getPaint();
                 int amt = Math.min(want, tw.paintAmount);
-                if (amt > 0 && G.rc.canTransferPaint(t, -amt)) {
+                if (amt > 0 && Clock.getBytecodesLeft() >= 250 && G.rc.canTransferPaint(t, -amt)) {   // lc25
                     G.rc.transferPaint(t, -amt);
                     if (s >= 0) Mem.tpaint[s] = tw.paintAmount - amt;
                 }
@@ -100,38 +100,37 @@ public class Unit {
      *  up to full (an action). lc25db: 9 times a game (r1-200) a soldier under 120 paint passed within 2 of a tower
      *  holding 100+, and half of those walked back 4+ steps to refill within 40 rounds. The tower keeps TOPUP_KEEP for
      *  the next soldier. */
-    static final int TOPUP_KEEP = 200, TOPUP_MIN = 30, TOPUP_IDLE_MIN = 15;   // lc25
+    static final int TOPUP_KEEP = 200, TOPUP_MIN = 20, TOPUP_IDLE_MIN = 15;   // lc25
 
     static void topUp() throws GameActionException {
-        topUp(false);   // lc25
+        topUp(false);   // ne01
     }
     static void topUp(boolean beforeMove) throws GameActionException {
-        if (!G.rc.isActionReady()) return;
+        if (!Mem.adjTower || !G.rc.isActionReady() || Clock.getBytecodesLeft() < 1500) return;   // lc25
         int paint = G.rc.getPaint(), cap = G.type.paintCapacity;
-        int minTake = beforeMove ? TOPUP_MIN : TOPUP_IDLE_MIN;   // lc25
+        int minTake = beforeMove ? TOPUP_MIN : TOPUP_IDLE_MIN;   // ne01
         if (cap - paint < minTake) return;
         MapLocation h = G.rc.getLocation();
         RobotInfo[] rs = Mem.robots;
         if (rs == null) return;
-        int chips = G.rc.getMoney();   // lc25
-        int reserve = G.rc.getNumberTowers() < 25 ? 1000 : 0;
+        int chips = G.rc.getMoney();   // ne01
+        int nTow = G.rc.getNumberTowers();   // lc25
         boolean lean = Plan.lean();
         for (int k = rs.length; --k >= 0; ) {
             RobotInfo r = rs[k];
             if (r.team != G.me || !r.type.isTowerType() || h.distanceSquaredTo(r.location) > 2) continue;
             RobotInfo tw = G.rc.senseRobotAtLocation(r.location);
             if (tw == null || tw.team != G.me) continue;
-            boolean isPaintT = tw.type.paintPerTurn > 0;   // lc25
-            boolean mightSpawn = G.round <= 5 || (lean
+            boolean isPaintT = tw.type.paintPerTurn > 0;   // ne01
+            boolean keepForSpawn = G.round <= 5 || (isPaintT && (lean   // lc25
                     ? chips >= (G.BIG ? 1250 : Plan.LEAN_IDLE_CHIPS)
-                    : chips >= reserve + (isPaintT ? 150 : 250));
-            if (!isPaintT && tw.paintAmount < 200 && Mem.nEnemyUnits == 0) mightSpawn = false;
-            int keep = mightSpawn ? TOPUP_KEEP : 0;
+                    : chips >= (nTow < 25 ? 900 : 200)));   // lc25
+            int keep = keepForSpawn ? TOPUP_KEEP : 0;
             int amt = Math.min(cap - paint, tw.paintAmount - keep);
-            if (amt < minTake || !G.rc.canTransferPaint(tw.location, -amt)) continue;
+            if (amt < minTake || Clock.getBytecodesLeft() < 250 || !G.rc.canTransferPaint(tw.location, -amt)) continue;   // lc25
             G.rc.transferPaint(tw.location, -amt);
             int s = Mem.slotAt(tw.location);
-            if (s >= 0) { Mem.tpaint[s] = tw.paintAmount - amt; Mem.tpAt[s] = G.round; }   // lc25
+            if (s >= 0) { Mem.tpaint[s] = tw.paintAmount - amt; Mem.tpAt[s] = G.round; }   // ne01
             G.trig[6]++;
             return;
         }
@@ -155,7 +154,7 @@ public class Unit {
             int want = G.type.paintCapacity - G.rc.getPaint();
             if (h.distanceSquaredTo(l) <= 2 && want > 0 && r.paintAmount >= Math.min(want, Plan.STEP_IN) && G.rc.isActionReady()) {
                 int amt = Math.min(want, r.paintAmount);
-                if (G.rc.canTransferPaint(l, -amt)) {
+                if (Clock.getBytecodesLeft() >= 250 && G.rc.canTransferPaint(l, -amt)) {   // lc25
                     G.rc.transferPaint(l, -amt);
                     int s = Mem.slotAt(l);
                     if (s >= 0) { Mem.tpaint[s] = r.paintAmount - amt; Mem.tpAt[s] = G.round; }
@@ -187,7 +186,7 @@ public class Unit {
         // lc25du: units on the way to refill too (368 refill turns a game stood next to an ally), not next to the tower
         // they take paint from
         if ((Jobs.job == Plan.REFILL && (Jobs.tgt == null || G.here.distanceSquaredTo(Jobs.tgt) <= 2))
-                || !G.rc.isMovementReady() || Clock.getBytecodesLeft() < 3000) return;
+                || !G.rc.isMovementReady() || Clock.getBytecodesLeft() < 3500) return;   // lc25
         if (G.rc.getPaint() * 100 < 3 * G.type.paintCapacity) return;
         MapLocation w = Jobs.tgt;
         if (G.type == UnitType.MOPPER && Jobs.job == Plan.CLEAN && Mopper.work != null) w = Mopper.work;
@@ -196,7 +195,7 @@ public class Unit {
     }
 
     static boolean settle(MapLocation w, int r2) throws GameActionException {
-        if (!G.rc.isMovementReady() || Clock.getBytecodesLeft() < 2500) return false;
+        if (!G.rc.isMovementReady() || Clock.getBytecodesLeft() < 3000) return false;   // lc25
         MapLocation h = G.here;
         int hx = h.x, hy = h.y, n = 0;
         RobotInfo[] rs = Mem.robots;

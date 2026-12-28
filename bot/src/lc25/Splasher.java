@@ -10,14 +10,14 @@ public class Splasher {
         G.prof();
         // lc25eh health: as soldiers, a first turn short of bytecodes ends here (the rest ran a round late on old sensing)
         if (G.round == G.spawnRound && Clock.getBytecodesLeft() < 4000) { G.why("wait", null, "spawn turn short of bytecodes"); return; }
-        if (Jobs.job != Plan.REFILL && Jobs.job != Plan.ATTACK && G.rc.getPaint() < 220) Unit.topUp(true);   // lc25
+        if (Jobs.job != Plan.REFILL && Jobs.job != Plan.ATTACK && G.rc.getPaint() < 220) Unit.topUp(true);   // ne01
         MapLocation t = Jobs.tgt;
         // lc25eo: the job only says where to go when nothing near is worth a splash (Aim)
         if (Jobs.job == Plan.REFILL) {
             Aim.goal = null;
             if (G.fullScan) Aim.onTrip(t);
             if (!Unit.refill(t)) Jobs.set(Plan.EXPLORE, null, "tower gone");
-        } else if (G.fullScan && Clock.getBytecodesLeft() > 6000 && Aim.work()) {
+        } else if (G.fullScan && Clock.getBytecodesLeft() > 7500 && Aim.work()) {   // lc25
             Jobs.rgT = null;   // the reach guard and the clock of the job wait meanwhile
             Jobs.since++;
             Aim.near = 0;
@@ -25,7 +25,7 @@ public class Splasher {
         Micro.goal = Aim.goal;
         // lc25du: next to a tower with paint to spare, fill up with an action not spent on a splash (the champion's
         // splashers draw 23.7 times a game, 12.4 of them a step or two off their way; ours 7.6)
-        if (Jobs.job != Plan.REFILL && Clock.getBytecodesLeft() > 1500) Unit.topUp(false);   // lc25
+        if (Jobs.job != Plan.REFILL && Clock.getBytecodesLeft() > 1500) Unit.topUp(false);   // ne01
         Unit.standOff();   // lc25dq health check 3
         G.prof();
         Comms.unitReport();
@@ -33,11 +33,11 @@ public class Splasher {
 
     /** nothing worth a splash in sight: empty ground if there is much of it, else to the job's target, from there to the front */
     static void travel(MapLocation t) throws GameActionException {
-        if (Mem.nEmptyNear >= 9 && G.fullScan && G.rc.getPaint() >= 50 && Clock.getBytecodesLeft() > 6000) {
+        if (Mem.nEmptyNear >= 9 && G.fullScan && G.rc.getPaint() >= 50 && Clock.getBytecodesLeft() > 7500) {   // lc25
             MapLocation g = Micro.splashGoal(9);
             if (g != null) {
                 if (G.here.distanceSquaredTo(g) > 4) Nav.goTo(g);
-                if (G.rc.isActionReady() && Clock.getBytecodesLeft() > 4000) Micro.splash(9);
+                if (G.rc.isActionReady() && Clock.getBytecodesLeft() > 4500) Micro.splash(9);   // lc25
                 return;
             }
         }

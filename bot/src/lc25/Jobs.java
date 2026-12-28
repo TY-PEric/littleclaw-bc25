@@ -107,12 +107,13 @@ public class Jobs {
                 int d = G.cheb(G.here, pt);
                 if (ty == UnitType.SPLASHER) { if (d > 8) lo = 100; }
                 else if (d > 4) lo = Math.min(100, lo + 3 * (d - 4));
-            }   // lc25
+            }   // ne01
         }
         if (job != Plan.REFILL && job != Plan.ATTACK && job != Plan.KEEP && Mem.richTower != null) {
             if (ty == UnitType.SOLDIER) {
                 boolean busyBuild = (job == Plan.TOWER || job == Plan.SRP || job == Plan.RING);
-                if (Mem.richTowerD <= 4 && paint < 110) lo = Math.max(lo, 110);
+                int closeThr = (G.W * G.H > 1000 && Mem.richTowerP >= 250 && !busyBuild) ? 125 : 110;   // lc25
+                if (Mem.richTowerD <= 4 && paint < closeThr) lo = Math.max(lo, closeThr);
                 else if (!busyBuild && Mem.richTowerD <= 7 && paint < 90) lo = Math.max(lo, 90);
             } else if (ty == UnitType.SPLASHER) {
                 if (Mem.richTowerD <= 5 && paint < 150) lo = Math.max(lo, 150);
@@ -240,7 +241,7 @@ public class Jobs {
     static String ended() {
         int r = G.round;
         if (danger(job, tgt)) return "in tower range";
-        if (job == Plan.EXPLORE) return null;   // lc25
+        if (job == Plan.EXPLORE) return null;   // ne01
         if (tgt == null) return "no target";
         switch (job) {
             case Plan.TOWER: {
@@ -334,7 +335,7 @@ public class Jobs {
         // did), but not again near a place where nothing was found (Soldier.rest)
         boolean busy = tgt != null && (job == Plan.TOWER || job == Plan.SRP);
         if (r > (G.BIG ? 80 : 30) && !lean && !busy && r != G.spawnRound && paint >= Plan.SRP_MIN_PAINT
-                && Plan.value(Plan.SRP, G.type) > 0 && Clock.getBytecodesLeft() > 7000) {
+                && Plan.value(Plan.SRP, G.type) > 0 && Clock.getBytecodesLeft() > 8000) {   // lc25
             boolean free = bJob != Plan.TOWER && r > (G.BIG ? 80 : Plan.SRP_FREE_ROUND) && Plan.paintTowers() >= Plan.SRP_FREE_PAINT_TOWERS;
             MapLocation ss = Soldier.srpSite(free);
             if (ss == null && free) ss = Site.ready();   // lc25eo: the place I was walking to
