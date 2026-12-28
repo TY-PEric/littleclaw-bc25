@@ -28,6 +28,7 @@ public class Soldier {
                 break;
             case Plan.TOWER: buildTower(t); break;
             case Plan.RING: ring(t); break;
+            case Plan.KEEP: Keep.turn(t); break;
             case Plan.SRP: buildSrp(t); break;
             case Plan.ATTACK: Micro.soldierHitTower(t); break;
             case Plan.PAINT:
@@ -69,7 +70,8 @@ public class Soldier {
         for (int k = rs.length; --k >= 0; ) {
             RobotInfo r = rs[k];
             if (r.team != G.me || r.type != UnitType.LEVEL_TWO_MONEY_TOWER) continue;
-            Mem.ringSite = ringBit(r.location, Pat.MONEY, false) != 0 && !ringEnemy ? r.location : null;
+            Mem.ringSite = ringBit(r.location, Pat.MONEY, false) != 0 && !ringEnemy
+                    && (Pat.wrong & Pat.srpTiles(r.location.x, r.location.y)) == 0 ? r.location : null;   // lc25eo: not one that stays wrong under a pattern
             return;
         }
         if (Mem.ringSite != null && G.rc.canSenseLocation(Mem.ringSite)) Mem.ringSite = null;
@@ -141,7 +143,18 @@ public class Soldier {
                 oy = G.here.y - ry;
             }
         }
-        // lc25: the first tile tells the type (Pat.first)
+        // With enemy paint ahead on the border, going back scored no better than standing: lc25em stood there for 40 turns with
+        // tiles left to paint, once a game, and then shut the ruin for 120 rounds. No open tile in reach of here nor of the
+        // step's end: straight to the nearest one
+        if (canP && Pat.wrong != 0 && (Pat.wrong & Pat.disc(Pat.HW9, 3, -ox, -oy)) == 0
+                && (step < 0 || (Pat.wrong & Pat.disc(Pat.HW9, 3, -ox - Nav.DX[step], -oy - Nav.DY[step])) == 0)) {
+            int k = Integer.numberOfTrailingZeros(Pat.nearest(Pat.wrong, ox, oy));
+            Nav.goTo(new MapLocation(rx + k % 5 - 2, ry + k / 5 - 2));
+            step = -1;
+            ox = G.here.x - rx;
+            oy = G.here.y - ry;
+        }
+        // lc25em: the first tile tells the type (Pat.first)
         if (canP && step >= 0 && (Pat.wrong & bit) != 0 && (Pat.first == 0 || (Pat.first & bit) != 0) && put(rx, ry, bit)) { canP = false; did = true; }
         if (canP && paintNear(ru, ox + (step < 0 ? 0 : Nav.DX[step]), oy + (step < 0 ? 0 : Nav.DY[step]))) { canP = false; did = true; }
         if (step >= 0) Nav.move(Nav.DIR[step]);
@@ -233,7 +246,7 @@ public class Soldier {
         int enemy = Integer.bitCount(Pat.en);
         if (enemy == 0 && Pat.unk == 0) Mem.setDirty(s, 0, G.round);
         else if (enemy > 0) Mem.setDirty(s, 1, G.round);   // v1.12 towers: post it now, a mopper comes while I paint the rest
-        // lc25: tiles an active resource pattern of ours wants in the other colour: last, and only once the chips are there
+        // lc25em: tiles an active resource pattern of ours wants in the other colour: last, and only once the chips are there
         int held = Pat.wrong & Pat.held(ru.x, ru.y, Pat.OF[tt]);
         if (held != 0 && Pat.wrong == held && G.rc.getMoney() >= 1000) held = 0;
         Pat.wrong &= ~held;
@@ -449,6 +462,7 @@ public class Soldier {
             int k = nearOwn[s];
             if (Mem.ttype[k] == 1 && !ringOk(k, c)) return;
         }
+        if (!Keep.clear(c)) return;   // lc25eo
         if (srpSkip[cy * G.W + cx] > G.round || ((Mem.bbC[cy] >>> cx) & 1) != 0 || !frontOk(c)) return;
         // lc25db: another pattern of ours, begun or done, that disagrees with this one on a shared tile. lc25el: by the
         // marks on their centres, which every scan reads
@@ -529,6 +543,23 @@ public class Soldier {
             Jobs.set(Plan.EXPLORE, null, "srp clashes with a pattern");
             return;
         }
+        // The centres that could disagree with this one lie up to 4 away, and only from the centre itself are they all in
+        // sight. lc25em repainted tiles of finished patterns it had not seen: 7.8 patterns a big-map game were broken by
+        // the builder of another one next to it, some pairs took turns for 100 rounds and neither ever paid
+        if (srpX != x || srpY != y) { srpX = x; srpY = y; srpSeen = false; }
+        if (G.here.equals(c) || (G.here.distanceSquaredTo(c) <= 2 && G.rc.canSenseRobotAtLocation(c))) srpSeen = true;
+        int held = srpSeen ? 0 : Pat.wrong & (Pat.win(Mem.bbS, x - 2, y) | Pat.win(Mem.bbP, x - 2, y));
+        if (held != 0) {
+            Pat.wrong &= ~held;
+            if (G.rc.isActionReady() && G.rc.getPaint() >= 5) paintNear(c, 0, 0);
+            Nav.goTo(c);
+            if (G.rc.isActionReady() && G.rc.getPaint() >= 5) paintNear(c, 0, 0);
+            Pat.wrong |= held;
+            mark(c);
+            noteLeft(c, 999);
+            G.why("srp", c, "look first, " + Integer.bitCount(Pat.wrong) + " left");
+            return;
+        }
         if (Pat.wrong != 0) {
             boolean mine = (Mem.bbK[y] & bit) != 0;
             if ((Pat.wrong & 4096) != 0 && G.rc.isActionReady() && G.rc.getPaint() >= 5) {   // the centre first
@@ -553,6 +584,9 @@ public class Soldier {
         G.why("srp", c, G.rc.getMoney() < 200 ? "wait chips" : "not accepted, unseen " + Integer.bitCount(Pat.unk) + " d2 " + G.here.distanceSquaredTo(c));
         if (G.rc.getMoney() < 200) Jobs.progress();
     }
+
+    static int srpX = -1, srpY = -1;   // the pattern of my job, and whether I have stood on its centre
+    static boolean srpSeen;
 
     /** our mark on the centre of a pattern begun, once it has our secondary paint and I am within r2 2 */
     static void mark(MapLocation c) throws GameActionException {

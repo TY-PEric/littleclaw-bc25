@@ -15,9 +15,9 @@ public class Plan {
 
     // ---------------- jobs ----------------
     static final int EXPLORE = 0, REFILL = 1, TOWER = 2, SRP = 3, ATTACK = 4, CLEAN = 5, MOP = 6, HUNT = 7,
-            PAINT = 8, REPAINT = 9, RING = 10, SCOUT = 11;
+            PAINT = 8, REPAINT = 9, RING = 10, SCOUT = 11, KEEP = 12;
     static final String[] NAMES = {"explore", "refill", "tower", "srp", "attack", "clean", "mop", "hunt", "paint",
-            "repaint", "ring", "scout"};
+            "repaint", "ring", "scout", "keep"};
 
     /** what a job is worth to this unit type before distance and crowding */
     static int value(int job, UnitType t) {
@@ -38,11 +38,24 @@ public class Plan {
             // v1.13 expansion: a third of the soldiers look at unseen cells of our half before painting empty tiles (71%
             // of the free ruins on our half in rounds 100-200 were known to no soldier, 92% of those never seen)
             case SCOUT: return t == UnitType.SOLDIER ? 70 : 0;
+            case KEEP: return Keep.hot ? 98 : 60;   // lc25eo: a forge with no soldier by it (Keep.call)
             default: return 0;
         }
     }
 
     static final int SWITCH = 15;         // a new job must beat the current one by this much (hysteresis)
+    /** lc25eo: what a step to the job costs. From round NEAR_FROM on the enemy paint at hand comes before a dirty ruin far away: in
+     *  rounds 200-350 our moppers spent 56% of their turns on cleaning ruins and 62% of those walking there, splashers 43%, 64%
+     *  of them with the splash ready and not used; an enemy tile taken off anywhere was ours 30 rounds later in 61-70% */
+    static final int NEAR_FROM = 120, NEAR_W = 5;
+
+    static int distW(int job) {
+        return job == CLEAN && G.round >= NEAR_FROM ? NEAR_W : DIST_W;
+    }
+
+    /** lc25eo: soldiers with no job hit enemy towers: from this round, this far, with this much paint and health to start, down to this much paint */
+    static final int PUSH_FROM = 150, PUSH_FAR = 30, PUSH_PAINT = 100, PUSH_HP = 150, PUSH_STAY = 10;
+
     static final int DIST_W = 2;          // score lost per tile of Chebyshev distance
     static final int CROWD = 25;          // per ally of the same type already at the target
     static final int TURTLE_R = 12;       // turtle: no job farther than this from home
@@ -60,7 +73,7 @@ public class Plan {
     // v1.4 (lc25h): a finished pattern only pays after 50 rounds intact and the engine switches it off when any of its
     // 25 tiles changes, so finished sites are looked at again after SRP_RECHECK rounds (was 400) and repaired if broken
     static final int SRP_RECHECK = 50;
-    static final int SRP_FRONT = 5;        // no new pattern if enemy paint is known this close to the center (v1.13b: was 4, probe tiles)
+    static final int SRP_FRONT = 3;        // no new pattern if enemy paint is known this close to the center (v1.13b: was 4, probe tiles)
     static final int CLEAN_MAX = 80, CLEAN_SKIP = 60;
     static final int EXPLORE_MAX = 60;
     static final int SCOUT_MAX = 30, SCOUT_SKIP = 100;   // v1.13 expansion: give up a cell not seen after 30 rounds
@@ -107,8 +120,10 @@ public class Plan {
     static boolean threat() { return Mem.nEnemyUnits >= (TURTLE ? 1 : 3); }
 
     static UnitType spawnType(int spawned, int moppers) {
+        if (spawned < 2 && G.spawnRound <= 1) return UnitType.SOLDIER;   // lc25eo: four soldiers first, whatever paint is about
         if (Tower.needMopper) return UnitType.MOPPER;   // v1.12 towers
-        if ((Mem.nEnemyUnits > 0 || Mem.nEnemyPaint >= 4) && moppers * 3 <= spawned) return UnitType.MOPPER;
+        // lc25eo big maps: before round 75 soldiers, whatever is in sight: 300 chips are a third of a tower
+        if ((Mem.nEnemyUnits > 0 || Mem.nEnemyPaint >= 4) && moppers * 3 <= spawned && (!G.BIG || G.round >= 75)) return UnitType.MOPPER;
         if (spawned < 2 && G.round < 50) return UnitType.SOLDIER;
         spawned += G.id;   // v1.5: rebuilt towers restart their counters; the id keeps the cycle mixed
         if (rushNow()) {
@@ -126,10 +141,11 @@ public class Plan {
         // v1.1: splashers from the fifth unit on (they cover about 3.8 paint per tile against 5 for a soldier, 13 tiles a splash)
         if (G.round < 60) {
             int k = spawned % 4;
-            return k == 3 ? UnitType.MOPPER : UnitType.SOLDIER;
+            return k == 3 && !G.BIG ? UnitType.MOPPER : UnitType.SOLDIER;
         }
         int k5 = spawned % 5;
-        if (G.round < BUILD_UNTIL) return k5 == 1 ? UnitType.SPLASHER : (k5 == 3 ? UnitType.MOPPER : UnitType.SOLDIER);
+        // lc25eo: on medium maps 3.9 of 8.5 soldiers have no job at round 120, 6.6 of 14.2 at round 200
+        if (G.round < (G.BIG ? BUILD_UNTIL : MIX_FROM)) return k5 == 1 || k5 == 3 && G.BIG ? UnitType.SPLASHER : (k5 == 3 ? UnitType.MOPPER : UnitType.SOLDIER);
         switch (k5) {
             case 1: case 3: return UnitType.SPLASHER;
             case 2: return UnitType.MOPPER;
@@ -149,7 +165,7 @@ public class Plan {
         if (!lean() || Mem.nEnemyUnits > 0 || Mem.nEnemyPaint >= 4 || Tower.needMopper) return false;
         // second version: our four soldiers did not turn the chips into towers fast enough (2000+ idle from round 20
         // to 60 in the smoke games), so idle chips buy another soldier
-        if (G.rc.getMoney() >= LEAN_IDLE_CHIPS) return false;
+        if (G.rc.getMoney() >= (G.BIG ? 1250 : LEAN_IDLE_CHIPS)) return false;
         return G.spawnRound > 1 || Tower.spawned >= 2;
     }
     static final int LEAN_IDLE_CHIPS = 2200;
@@ -158,7 +174,7 @@ public class Plan {
     static boolean lean() {
         int n = G.rc.getNumberTowers();
         // third version: no new tower by LEAN_GIVEUP means the plan does not work on this map, play as before
-        return !rushNow() && G.round < LEAN_END && n < LEAN_TOWERS && (n > 2 || G.round < LEAN_GIVEUP);
+        return !rushNow() && G.round < (G.BIG ? 80 : LEAN_END) && n < (G.BIG ? 8 : LEAN_TOWERS) && (n > 2 || G.round < LEAN_GIVEUP);
     }
     static final int LEAN_GIVEUP = 30;
     /** v1.10 opening module: a soldier takes the nearest free ruin (within this many steps) that no soldier of ours it
@@ -245,7 +261,9 @@ public class Plan {
         // lc25da economy: a paint tower turns idle chips into paint (5 more a round per level, and 500 more health):
         // upgrade once the chips also cover the next tower and a rebuild. lc25cc never upgraded (7000 floor, chips
         // median 1100-1500); the champion upgraded 5.3 times in rounds 101-300.
-        if (t.getBaseType() == UnitType.LEVEL_ONE_PAINT_TOWER) return chips >= cost + reserve + REBUILD_CHIPS;
+        // lc25eo: from round 150 on without the rebuild's 2000 on top: in the games lost on medium maps 2600-3200 chips lay idle at
+        // rounds 200-250 (the champion's 1500-1700), and it upgrades 1-3 towers every 50 rounds, we 0.1-0.9
+        if (t.getBaseType() == UnitType.LEVEL_ONE_PAINT_TOWER) return chips >= cost + reserve + (G.round < 150 ? REBUILD_CHIPS : 0) && (G.round < 150 || Mem.nEnemyUnits == 0);
         return chips >= Math.max(UPGRADE_CHIPS, cost + reserve + UPGRADE_SURPLUS);
     }
 
@@ -351,7 +369,7 @@ public class Plan {
      *  tower as well, and next to our towers it is inside our area and close to where units refill */
     static final int SRP_FREE_PAINT_TOWERS = 1;
     /** lc25ek build economy: until this round three of five spawns are soldiers (one splasher, one mopper) */
-    static final int BUILD_UNTIL = 200;
+    static final int BUILD_UNTIL = 200, MIX_FROM = 100;
     /** lc25ek build economy: from this round a soldier without a tower job looks for pattern sites anywhere within
      *  SRP_REACH (off the 4-grid within SRP_REACH_OFF), over our money towers' rings too; SRP_PAIR: at most this many other soldiers of ours at a site */
     static final int SRP_FREE_ROUND = 40, SRP_REACH = 10, SRP_REACH_OFF = 8, SRP_PAIR = 1;
@@ -366,7 +384,7 @@ public class Plan {
      *  tower's 120 paint brings 500, a pattern's 125 brings 3 a round to every tower. So until GROUND_BIG (maps of 2100+
      *  tiles) or GROUND_MID (1001+) a soldier paints plain ground only with a tower's worth and a walk's in hand, and goes
      *  looking for ruins instead */
-    static final int GROUND_BIG = 200, GROUND_MID = 120;
+    static final int GROUND_BIG = 100, GROUND_MID = 120;
     static int groundRound = -1, groundKeep;
     static boolean groundOk(int paint) {
         if (groundRound < 0) {

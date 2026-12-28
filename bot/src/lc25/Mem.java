@@ -405,12 +405,13 @@ public class Mem {
             }
             // lc25dp: a free ruin's type field says whether the enemy has more of its 5x5 than we have (its
             // site); it travels with the ruin messages (the field is unused for free ruins)
-            if (e >= 0 || owner[s] != 0 || info[s] <= 1) setRuin(s, 0, e > o ? 1 : 0, 0, rnd);
+            if (e >= 0 || owner[s] != 0) setRuin(s, 0, e > o ? 1 : 0, 0, rnd);
+            else if (info[s] <= 1) setRuin(s, 0, 0, 0, 2);   // lc25eo: part of its 5x5 seen says nothing of enemy paint; dated today it beat an earlier "dirty"
             if (e > 0) setDirty(s, 1, rnd);
             else if (e == 0) setDirty(s, 0, rnd);
             stN[s] = Integer.bitCount(sw | pw);
             stT[s] = Pat.read(sw, -1);
-            stL[s] = stT[s] < 0 ? 0 : Pat.lead;   // lc25: two tiles that tell the type = a tower going up
+            stL[s] = stT[s] < 0 ? 0 : Pat.lead;   // lc25em: two tiles that tell the type = a tower going up
             if (nFr < 16) frS[nFr++] = s;
             int d = h.distanceSquaredTo(l);
             if (blockedUntil[s] <= rnd && dirty[s] == 0 && d < bestR) { bestR = d; fr = l; }
@@ -533,7 +534,7 @@ public class Mem {
                 if (d < bf && blockedUntil[s] <= rnd && dirty[s] == 0 && (clEnd[s] <= rnd || !claimed(s, l, d))) { bf = d; f = l; }
                 if (dirty[s] != 0 && (skipClean == null || skipClean[s] <= rnd)) {
                     int dd = d;
-                    if (skipClean != null && Plan.theirHalf(l)) {
+                    if (skipClean != null && G.type == UnitType.MOPPER && Plan.theirHalf(l)) {
                         if (ttype[s] == 1) continue;   // lc25dp: the enemy's own site on its half
                         dd += Plan.THEIR_HALF_FARTHER;
                     }
@@ -636,7 +637,7 @@ public class Mem {
 
     /** lc25db: our free ruins already started, by type. A soldier starts on a ruin often 40-80 rounds before the tower
      *  stands (lc25da: towers 6-8 were marked with 2-5 towers standing, so the type rule saw a low count and gave money
-     *  towers). lc25el: by our paint on the 5x5 as last seen, not by marks; lc25: two tiles that tell its type. */
+     *  towers). lc25el: by our paint on the 5x5 as last seen, not by marks; lc25em: two tiles that tell its type. */
     static int plM, plP, plD;
 
     static void countPlanned(MapLocation except) {

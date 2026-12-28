@@ -91,10 +91,27 @@ public class Jobs {
         int lo = Plan.refillLo(ty);
         // lc25eh health: a mopper loses 2 paint a turn off our paint (4 on the enemy's): 2 a step to the nearest paint
         // tower more to spare
-        if (ty == UnitType.MOPPER && job != Plan.REFILL && paint < lo + 40) {
-            MapLocation pt = Mem.nearestPaintTower();
-            if (pt != null) lo += 2 * Math.min(20, G.cheb(G.here, pt));
+        // lc25eo: 3 a step to the tower the trip goes to, 10 more on enemy paint: rounds 200-350 10 moppers a game starved, 300 chips
+        // each, 15 turns after falling under 40 paint, half of them with the nearest tower that had any 9 steps away or more
+        if (ty == UnitType.MOPPER && job != Plan.REFILL && paint < 80) {
+            MapLocation pt = Mem.towerFor(Plan.towerMinPaint(ty), ty.paintCapacity - paint);
+            if (pt == null) pt = Mem.nearestPaintTower();
+            if (pt != null) lo = Math.min(80, lo + 3 * G.cheb(G.here, pt) + (Mem.code(G.here.x, G.here.y) == Mem.ENEMY ? 10 : 0));
         }
+        // lc25eo: the farther the tower, the earlier. A soldier left with 31 paint on average whatever the way; under half
+        // its paint a step takes up to 1.9 turns and it loses 1.5-2 a turn (enemy moppers): of the trips of 9-12 steps 37%
+        // (rounds 60-200) and 53% (200-350) ended with a dead soldier, of those of 0-4 steps 4% and 14%
+        else if (job != Plan.REFILL && paint >= lo && paint < 100 && ty != UnitType.MOPPER && G.round > 30 && Clock.getBytecodesLeft() > 5000) {
+            MapLocation pt = Mem.towerFor(Plan.towerMinPaint(ty), ty.paintCapacity - paint);
+            if (pt != null) {
+                int d = G.cheb(G.here, pt);
+                if (ty == UnitType.SPLASHER) { if (d > 8) lo = 100; }
+                else if (d > 4) lo = Math.min(100, lo + 3 * (d - 4));
+            }
+        }
+        // lc25eo: at the enemy tower a soldier stays while it can hit (5 paint each): most of those far from home die on the way back
+        if (job == Plan.ATTACK && ty == UnitType.SOLDIER && G.round >= Plan.PUSH_FROM && tgt != null && G.cheb(G.here, tgt) <= 6) lo = Plan.PUSH_STAY;
+        if (job == Plan.KEEP) lo = Math.min(lo, 20);   // lc25eo: it stands on our paint and loses none
         if (job != Plan.REFILL && paint < lo && !(ty == UnitType.SOLDIER && (job == Plan.TOWER || job == Plan.SRP)
                 && paint > 0 && Soldier.canFinish(job, tgt, paint))) {
             MapLocation t = Mem.towerFor(Plan.towerMinPaint(ty), ty.paintCapacity - paint);
@@ -109,7 +126,8 @@ public class Jobs {
             }
         }
         if (job == Plan.REFILL) {
-            if (paint >= Plan.refillHi(ty)) {
+            // lc25eo: a splasher that got two splashes' worth on the way goes back to work when the rest of the way is long for what it brings
+            if (paint >= Plan.refillHi(ty) || ty == UnitType.SPLASHER && paint >= 110 && tgt != null && 13 * (G.cheb(G.here, tgt) - 1) > ty.paintCapacity - paint) {
                 if (resumeJob >= 0) {
                     int j = resumeJob;
                     resumeJob = -1;
@@ -175,11 +193,37 @@ public class Jobs {
 
         if (bJob >= 0) {
             if (!locked(job) || tgt == null) { set(bJob, bT, bWhy); return; }
-            int cur = Plan.value(job, ty) - Plan.DIST_W * G.cheb(G.here, tgt);
+            int cur = Plan.value(job, ty) - Plan.distW(job) * G.cheb(G.here, tgt);
             if (bScore > cur + Plan.SWITCH) set(bJob, bT, bWhy + " beats " + Plan.NAMES[job]);
             return;
         }
-        if (!locked(job) || tgt == null) set(Plan.EXPLORE, exploreTarget(), "nothing better");
+        if (!locked(job) || tgt == null) {
+            // lc25eo: the tower I keep: no search for anything else while it holds (a turn short of bytecodes sent him exploring and back: 60 stints of 3 turns a game)
+            MapLocation ex = ty == UnitType.SOLDIER && Keep.s >= 0 && Keep.heldAt == G.round ? null : exploreTarget();
+            // lc25eo: nothing to do and no place for a pattern: to the nearest enemy tower. At rounds 200-300 45% of our soldiers had no
+            // job; a tower does not heal, and a soldier takes about 500 health off it before it has to leave
+            if (ty == UnitType.SOLDIER && G.round >= Keep.ROUND && (Keep.s >= 0 && Keep.heldAt == G.round || (ex == null || ex != Site.t) && Clock.getBytecodesLeft() > 4000)) {
+                MapLocation k = Keep.find();   // lc25eo: the forge first
+                if (k != null) { set(Plan.KEEP, k, "nothing better"); return; }
+            }
+            if (ty == UnitType.SOLDIER && G.round >= Plan.PUSH_FROM && paint >= Plan.PUSH_PAINT && G.rc.getHealth() >= Plan.PUSH_HP
+                    && (ex == null || ex != Site.t) && Site.stage == 0 && G.round < Site.next) {
+                MapLocation e = pushTower();
+                if (e != null) { set(Plan.ATTACK, e, "push"); return; }
+            }
+            set(Plan.EXPLORE, ex, ex != null && ex == Site.t ? "to a site" : "nothing better");
+        }
+    }
+
+    static MapLocation pushTower() {
+        MapLocation h = G.here, best = null;
+        int bd = Plan.PUSH_FAR + 1;
+        for (int s = Mem.nRuin; --s >= 0; ) {
+            if (Mem.owner[s] != 2 || Mem.ttype[s] == 2) continue;
+            int d = G.cheb(h, Mem.ruin[s]);
+            if (d < bd && !isNoWay(Mem.ruin[s])) { bd = d; best = Mem.ruin[s]; }
+        }
+        return best;
     }
 
     /** null while the current job can go on, else why it ended (and what we learned) */
@@ -246,7 +290,7 @@ public class Jobs {
         if (Plan.TURTLE && G.home != null && G.cheb(G.home, t) > Plan.TURTLE_R) return;
         int v = Plan.value(j, G.type);
         if (v <= 0) return;
-        int s = v - Plan.DIST_W * G.cheb(G.here, t) - Plan.CROWD * crowd;
+        int s = v - Plan.distW(j) * G.cheb(G.here, t) - Plan.CROWD * crowd;
         if (s > bScore) { bScore = s; bJob = j; bT = t; bWhy = why; }
     }
 
@@ -271,14 +315,17 @@ public class Jobs {
             }
         }
         boolean lean = Plan.lean();
+        if (r >= 30 && (r + G.id) % 10 == 0 && r != G.spawnRound && Clock.getBytecodesLeft() > 9000) Keep.forges();   // lc25eo
         // lc25ek build economy: no search while a tower or pattern job is under way (it could not beat it anyway); off the
         // 4-grid too and SRP_REACH away once SRP_FREE_ROUND is past. lc25el: every turn (the scan costs half of what it
         // did), but not again near a place where nothing was found (Soldier.rest)
         boolean busy = tgt != null && (job == Plan.TOWER || job == Plan.SRP);
-        if (r > 30 && !lean && !busy && r != G.spawnRound && paint >= Plan.SRP_MIN_PAINT
+        if (r > (G.BIG ? 80 : 30) && !lean && !busy && r != G.spawnRound && paint >= Plan.SRP_MIN_PAINT
                 && Plan.value(Plan.SRP, G.type) > 0 && Clock.getBytecodesLeft() > 7000) {
-            boolean free = bJob != Plan.TOWER && r > Plan.SRP_FREE_ROUND && Plan.paintTowers() >= Plan.SRP_FREE_PAINT_TOWERS;
+            boolean free = bJob != Plan.TOWER && r > (G.BIG ? 80 : Plan.SRP_FREE_ROUND) && Plan.paintTowers() >= Plan.SRP_FREE_PAINT_TOWERS;
             MapLocation ss = Soldier.srpSite(free);
+            if (ss == null && free) ss = Site.ready();   // lc25eo: the place I was walking to
+            else Site.t = null;
             if (ss != null) consider(Plan.SRP, ss, 0, "srp site");
         }
         MapLocation et = Mem.nearestEnemyTower != null ? Mem.nearestEnemyTower.location : Mem.knownEnemy;
@@ -289,6 +336,11 @@ public class Jobs {
         boolean ground = Plan.groundOk(paint);   // lc25el
         if (!lean && ground) consider(Plan.PAINT, Mem.nearestEmpty, 0, "empty tile");   // v1.10 opening: explore for ruins instead
         if (G.BIG && !lean && !busy && (G.id % 3 == 0 || !ground)) consider(Plan.SCOUT, Scout.target(true), 0, "unseen cell");
+        if (r >= Keep.ROUND && !lean && !locked(job)) {
+            Keep.hold();
+            MapLocation k = Keep.call();
+            if (k != null) consider(Plan.KEEP, k, 0, "forge");
+        }
         // v1.9 supply, step 3: chips piling up and the level-two money tower at home has no ring: paint it, so the tower
         // can blow itself up and come back with 500 paint whenever we have 2000 chips (it has no paint income)
         if (r > Plan.RING_ROUND && paint >= Plan.RING_PAINT && G.rc.getMoney() >= Plan.RING_CHIPS) {
@@ -364,6 +416,10 @@ public class Jobs {
 
     static MapLocation exploreTarget() {
         MapLocation h = G.here;
+        if (G.type == UnitType.SOLDIER && G.round > 40 && !Plan.lean() && (!G.BIG || G.id % 3 != 0) && Plan.paintTowers() >= Plan.SRP_FREE_PAINT_TOWERS && G.rc.getPaint() >= 70) {
+            MapLocation st = Site.target();   // lc25eo: where another resource pattern may fit
+            if (st != null) return st;
+        }
         // lc25el: after the opening on big maps, by sector (Scout): my side first
         if (G.BIG && !Plan.rushNow() && !Plan.lean()) {
             MapLocation sc = Scout.target(true);

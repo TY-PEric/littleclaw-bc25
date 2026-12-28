@@ -28,7 +28,7 @@ public class Unit {
         Comms.read();
         if (G.BIG && G.round != G.spawnRound) Mem.markCells();   // v1.13 expansion
         Mem.mirrorRuins();   // v1.12 towers
-        Mem.ruinPass(G.type == UnitType.MOPPER ? Plan.CLEAN_SEEK_R : Plan.SEEK_R, G.type == UnitType.MOPPER ? Jobs.skipClean : null);
+        Mem.ruinPass(G.type == UnitType.MOPPER ? Plan.CLEAN_SEEK_R : Plan.SEEK_R, G.type == UnitType.SOLDIER ? null : Jobs.skipClean);
         completeAdjacent();
         G.prof();
     }
@@ -178,7 +178,7 @@ public class Unit {
         if (G.rc.getPaint() * 100 < 3 * G.type.paintCapacity) return;
         MapLocation w = Jobs.tgt;
         if (G.type == UnitType.MOPPER && Jobs.job == Plan.CLEAN && Mopper.work != null) w = Mopper.work;
-        else if (G.type == UnitType.SPLASHER && Micro.goal != null && Jobs.job != Plan.ATTACK && Jobs.job != Plan.CLEAN) w = Micro.goal;
+        else if (G.type == UnitType.SPLASHER && Micro.goal != null) w = Micro.goal;
         settle(w, w == null ? 0 : Math.max(2, G.here.distanceSquaredTo(w)));
     }
 

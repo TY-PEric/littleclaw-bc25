@@ -416,7 +416,7 @@ public class Micro {
                 Pat.look(x, y, Pat.OF[t], Pat.RING);
                 int q = Pat.wrong & Pat.disc(Pat.HW9, 3, x - hx, y - hy);
                 if (q == 0) continue;
-                q &= ~Pat.held(x, y, Pat.OF[t]);   // lc25: the tiles of a finished pattern are the builder's, last
+                q &= ~Pat.held(x, y, Pat.OF[t]);   // lc25em: the tiles of a finished pattern are the builder's, last
                 if (q == 0) continue;
                 if (Mem.stT[s] < 0 && (q & Pat.ONLY[t]) != 0) q &= Pat.ONLY[t];   // the first tile tells the type
                 bd = d; bx = x; by = y; bt = t; bq = q;
@@ -426,6 +426,25 @@ public class Micro {
             Pat.sec = Pat.OF[bt];
             if (Soldier.dab(bx, by, Pat.nearest(bq, hx - bx, hy - by))) return;
         }
+        // lc25eo: the four tiles next to a tower of ours (the first colour in every pattern): a unit on our paint that is joined to a tower
+        // hears it and is heard. The starting towers stand on bare ground: 59% of our units born in rounds 6-30 and 38% in
+        // rounds 61-100 heard nothing of the ruins their tower knew
+        RobotInfo[] rs = Mem.robots;
+        for (int k = rs.length; --k >= 0; ) {
+            RobotInfo o = rs[k];
+            if (o.team != G.me || !o.type.isTowerType()) continue;
+            int tx = o.location.x, ty = o.location.y;
+            if ((tx - hx) * (tx - hx) + (ty - hy) * (ty - hy) > 16) continue;
+            for (int q = 8; (q -= 2) >= 0; ) {
+                int x = tx + Nav.DX[q], y = ty + Nav.DY[q];
+                if ((x - hx) * (x - hx) + (y - hy) * (y - hy) > 9 || x < 0 || y < 0 || x >= W || y >= H || (Mem.tile[y * W + x] & 7) != Mem.EMPTY) continue;
+                MapLocation c = new MapLocation(x, y);
+                if (!G.rc.canAttack(c)) continue;
+                G.rc.attack(c, false);
+                Mem.setCode(x, y, Mem.ALLY_P);
+                return;
+            }
+        }
         for (int y = y0; y <= y1; y++) {
             long r = bK[y] & ~bC[y];
             if (r == 0) continue;
@@ -433,8 +452,9 @@ public class Micro {
                 int x = sh + Integer.numberOfTrailingZeros(m);
                 if (x < 2 || y < 2 || x + 2 >= W || y + 2 >= H) continue;
                 Pat.look(x, y, Pat.SRP, Pat.FULL);
-                int q = Pat.en != 0 ? 0 : Pat.wrong & Pat.disc(Pat.HW9, 3, x - hx, y - hy);
-                // lc25: not one that disagrees with an active pattern or one further along (Pat.held)
+                // only its empty tiles: from here I may not see the finished pattern that wants the others as they are
+                int q = Pat.en != 0 ? 0 : Pat.wrong & Pat.disc(Pat.HW9, 3, x - hx, y - hy) & ~(Pat.win(Mem.bbS, x - 2, y) | Pat.win(Mem.bbP, x - 2, y));
+                // lc25em: not one that disagrees with an active pattern or one further along (Pat.held)
                 if (q != 0 && !Pat.clash(x, y, 25 - Integer.bitCount(Pat.wrong | Pat.unk)) && Soldier.dab(x, y, Pat.nearest(q, hx - x, hy - y))) return;
             }
         }

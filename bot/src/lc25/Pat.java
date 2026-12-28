@@ -79,14 +79,14 @@ public class Pat {
     static int[] typ = new int[Mem.MAXR], typR = new int[Mem.MAXR];
     static final int TYPE_KEEP = 40;   // rounds my own choice stands while nothing is painted yet
 
-    /** lc25: the tiles only one type paints in the secondary colour: the corners (paint tower), the eight beside the
+    /** lc25em: the tiles only one type paints in the secondary colour: the corners (paint tower), the eight beside the
      *  corners (money), the four next to the ruin (defense) */
     static final int[] ONLY = {PAINT & ~MONEY & ~DEF & RING, MONEY & ~PAINT & ~DEF & RING, DEF & ~PAINT & ~MONEY & RING};
     static int lead;    // by how many of those tiles the type last read leads
     static int first;   // tiles that would tell the type of the tower going up, while none of them lies
 
     /** the tower type our secondary paint in a window says, or -1 while it does not tell. mine: my own choice (-1 none),
-     *  kept unless another type leads it by two tiles. lc25: only tiles that belong to one type count. Many maps start
+     *  kept unless another type leads it by two tiles. lc25em: only tiles that belong to one type count. Many maps start
      *  with our primary paint round the first ruins, and a paint tower has 16 primary tiles of 24, a money tower 8: lc25el
      *  counted every right tile, took such ruins for paint towers going up and built paint or defense towers among its
      *  first four in 19 of 52 big and medium maps against the champion (won 5 of them, 22 of the other 33). */
@@ -162,7 +162,7 @@ public class Pat {
     /** [dx + 4]: the columns of a window that a 5x5 whose centre is dx columns to the right shares with it */
     static final int[] COLS = {1082401, 3247203, 7576807, 16236015, FULL, 32472030, 30307228, 25977624, 17318416};
 
-    /** lc25: the tiles of the 5x5 around (x, y) that pattern pat wants in another colour than an active resource pattern
+    /** lc25em: the tiles of the 5x5 around (x, y) that pattern pat wants in another colour than an active resource pattern
      *  of ours lying over them. lc25el broke 48 of its own finished patterns a big-map game (the champion 18): two
      *  patterns overlapped, the one short of a tile was "begun", so every soldier passing by painted that tile and broke
      *  the other; each round of it cost 200 chips and the 50 rounds a pattern waits before it pays. */

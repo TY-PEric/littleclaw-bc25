@@ -82,9 +82,21 @@ public class Tower {
         G.rc.disintegrate();
     }
 
+    /** lc25eo: a unit on the tile (dx, dy) from me stands on our paint that is joined to me */
+    static boolean joined(int dx, int dy) throws GameActionException {
+        if (!ours(dx, dy)) return false;
+        int r2 = dx * dx + dy * dy;
+        return r2 == 1 || (r2 == 2 ? ours(dx, 0) || ours(0, dy) : ours(dx / 2, dy / 2));
+    }
+
+    static boolean ours(int dx, int dy) throws GameActionException {
+        MapLocation l = new MapLocation(G.here.x + dx, G.here.y + dy);
+        return G.rc.canSenseLocation(l) && G.rc.senseMapInfo(l).getPaint().isAlly();
+    }
+
     static void spawn() throws GameActionException {
         if (!G.rc.isActionReady()) return;
-        needMopper = G.round - lastMopperFor >= Plan.DIRTY_SPAWN_GAP && dirtyNear()
+        needMopper = G.round - lastMopperFor >= Plan.DIRTY_SPAWN_GAP && (!G.BIG || G.round >= 75 || moppers == 0) && dirtyNear()
                 && Unit.typeNear(G.here, 20, UnitType.MOPPER) == 0;
         if (Plan.holdSpawn()) { G.why("wait", null, "lean opening"); return; }
         UnitType t = Plan.spawnType(spawned, moppers);
@@ -101,7 +113,7 @@ public class Tower {
                 if (dx * dx + dy * dy > 4) continue;
                 MapLocation l = new MapLocation(h.x + dx, h.y + dy);
                 if (!G.rc.canBuildRobot(t, l)) continue;
-                int d = l.distanceSquaredTo(aim);
+                int d = l.distanceSquaredTo(aim) + (G.round > 2 && !joined(dx, dy) ? 100000 : 0);   // lc25eo: born where it hears me
                 if (d < bd) { bd = d; best = l; }
             }
         }
