@@ -7,16 +7,9 @@ public class Unit {
     static void start(String role) throws GameActionException {
         G.role = role;
         G.prof();
-        // whole vision every other turn and while working on a pattern, r2 8 otherwise (saves about 3000 bytecodes).
-        // Spawn turn: Mem.init already spent about W*H bytecodes, so big maps take the small scan and read all next turn.
-        // Splashers read everything only on turns they can splash (the splash scores tiles up to r2 16).
-        boolean full;
-        if (G.round == G.spawnRound) full = false;   // lc25eh health: every map (small maps ran over on the spawn turn)
-        else if (G.round == G.spawnRound + 1) full = true;
-        else if (G.type == UnitType.SPLASHER) full = G.rc.isActionReady() && G.rc.getPaint() >= 50;
-        else full = ((G.round + G.id) & 1) == 0 || Jobs.job == Plan.TOWER || Jobs.job == Plan.SRP || Jobs.job == Plan.CLEAN;
-        G.fullScan = full;
-        Mem.scan(full ? -1 : 8);
+        // lc25: whole vision every turn (Mem.scan's fast path; before, every other turn and at a ruin), r2 8 on the first
+        G.fullScan = G.round != G.spawnRound;
+        Mem.scan(G.fullScan ? -1 : 8);
         G.prof();
         Mem.senseUnits();
         G.prof();

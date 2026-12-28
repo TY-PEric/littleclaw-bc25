@@ -20,6 +20,14 @@ public class Jobs {
     static MapLocation bT;
     static String bWhy;
 
+    /** lc25 claims: the free ruin this soldier is committed to (a refill trip in between keeps it), or -1 */
+    static int claimSlot() {
+        MapLocation t = job == Plan.TOWER ? tgt : (job == Plan.REFILL && resumeJob == Plan.TOWER ? resumeT : null);
+        if (t == null) return -1;
+        int s = Mem.slotAt(t);
+        return s >= 0 && Mem.owner[s] == 0 ? s : -1;
+    }
+
     static void progress() {
         lastProgress = G.round;
     }
@@ -182,6 +190,7 @@ public class Jobs {
             case Plan.TOWER: {
                 int s = Mem.slotAt(tgt);
                 if (s < 0 || Mem.owner[s] != 0) return "ruin taken";
+                if (Comms.lost == s) { Comms.lost = -1; return "another soldier has it"; }   // lc25 claims
                 // lc25dk (from lc25de): at 25 towers no pattern is accepted; the job comes back by itself once one of ours
                 // falls
                 if (G.rc.getNumberTowers() >= GameConstants.MAX_NUMBER_OF_TOWERS) return "tower cap";
@@ -255,28 +264,31 @@ public class Jobs {
                 if (fr == null) fr = Mem.knownFree;
                 if (fr != null) {
                     int n = Unit.soldiersNear(fr, 8) - (G.here.distanceSquaredTo(fr) <= 8 ? 1 : 0);
-                    if (n < 2) consider(Plan.TOWER, fr, n, "free ruin");
+                    int fs = Mem.slotAt(fr);   // lc25: not one somebody is on his way to (joining the one at work there is fine)
+                    if (n < 2 && (n > 0 || fs < 0 || Mem.clEnd[fs] <= r || !Mem.claimed(fs, fr, G.cheb(G.here, fr))))
+                        consider(Plan.TOWER, fr, n, "free ruin");
                 }
             }
         }
         boolean lean = Plan.lean();
-        // lc25da: on the turns with the small scan. On the full-scan turns (the other parity) the gate below let the
-        // search run on 31% of idle soldiers' turns (7000 bytecodes left on average), on these 95% (11900 left)
-        if (r > 30 && !lean && r != G.spawnRound && paint >= Plan.SRP_MIN_PAINT && (r + G.id) % 2 == 1
-                && Plan.value(Plan.SRP, G.type) > 0 && Clock.getBytecodesLeft() > 8000) {   // v1.13: search is ~2900 now (9000 blocked 31% of tries)
-            // lc25da: off the 4-grid too once no empty tile is in sight (Soldier.srpSite)
-            // lc25db: and once we have SRP_FREE_PAINT_TOWERS paint towers
-            // lc25db: a site off the grid weighs as one soldier's crowding less (repaints; tower jobs first)
-            MapLocation ss = Soldier.srpSite(Mem.nearestEmpty == null && Plan.paintTowers() >= Plan.SRP_FREE_PAINT_TOWERS);
-            if (ss != null) consider(Plan.SRP, ss, (ss.x & 3) == 2 && (ss.y & 3) == 2 ? 0 : 1, "srp site");
+        // lc25ek build economy: no search while a tower or pattern job is under way (it could not beat it anyway); off the
+        // 4-grid too and SRP_REACH away once SRP_FREE_ROUND is past. lc25: every turn (the scan costs half of what it
+        // did), but not again near a place where nothing was found (Soldier.rest)
+        boolean busy = tgt != null && (job == Plan.TOWER || job == Plan.SRP);
+        if (r > 30 && !lean && !busy && r != G.spawnRound && paint >= Plan.SRP_MIN_PAINT
+                && Plan.value(Plan.SRP, G.type) > 0 && Clock.getBytecodesLeft() > 7000) {
+            boolean free = bJob != Plan.TOWER && r > Plan.SRP_FREE_ROUND && Plan.paintTowers() >= Plan.SRP_FREE_PAINT_TOWERS;
+            MapLocation ss = Soldier.srpSite(free);
+            if (ss != null) consider(Plan.SRP, ss, 0, "srp site");
         }
         MapLocation et = Mem.nearestEnemyTower != null ? Mem.nearestEnemyTower.location : Mem.knownEnemy;
         if (et != null) {
             int s = Mem.slotAt(et);
             if (s >= 0 && Plan.attackOk(G.type, Mem.ttype[s], et)) consider(Plan.ATTACK, et, 0, "enemy tower");
         }
-        if (!lean) consider(Plan.PAINT, Mem.nearestEmpty, 0, "empty tile");   // v1.10 opening: explore for ruins instead
-        if (G.BIG && !lean && G.id % 3 == 0) consider(Plan.SCOUT, Mem.scoutCell(true), 0, "unseen cell");
+        boolean ground = Plan.groundOk(paint);   // lc25
+        if (!lean && ground) consider(Plan.PAINT, Mem.nearestEmpty, 0, "empty tile");   // v1.10 opening: explore for ruins instead
+        if (G.BIG && !lean && !busy && (G.id % 3 == 0 || !ground)) consider(Plan.SCOUT, Scout.target(true), 0, "unseen cell");
         // v1.9 supply, step 3: chips piling up and the level-two money tower at home has no ring: paint it, so the tower
         // can blow itself up and come back with 500 paint whenever we have 2000 chips (it has no paint income)
         if (r > Plan.RING_ROUND && paint >= Plan.RING_PAINT && G.rc.getMoney() >= Plan.RING_CHIPS) {
@@ -291,8 +303,7 @@ public class Jobs {
     static MapLocation freeRuinFor() {
         MapLocation h = G.here, best = null;
         RobotInfo[] rs = Mem.robots;
-        int rnd = G.round, bd = Plan.SPREAD_R + 1, w = G.W;
-        char[] t = Mem.tile;
+        int rnd = G.round, bd = Plan.SPREAD_R + 1;
         // lc25dd: after the opening window only a soldier at the ruin (within 2) has it. In rounds 61-150 a third of the
         // idle turns that had a free ruin in reach left it to a nearer teammate who was refilling, exploring, painting
         // empty tiles or on another tower (lc25dc against the champion, 146 of 451)
@@ -301,17 +312,16 @@ public class Jobs {
             if (Mem.owner[s] != 0 || Mem.info[s] == 0 || Mem.blockedUntil[s] > rnd) continue;
             MapLocation l = Mem.ruin[s];
             int d = G.cheb(h, l);
-            if (d > Plan.SPREAD_R) continue;
+            if (d > Plan.SPREAD_R || (Mem.clEnd[s] > rnd && Mem.claimed(s, l, d))) continue;
             int e = d;
             // lc25do contest: a dirty ruin on our half or the middle with an empty tile I know of is still a tower job
             // (Plan.CONTEST_FARTHER): I paint the empty tiles, which locks the enemy out, then post it for a mopper
             if (Mem.dirty[s] != 0) {
-                if (open || Plan.theirHalf(l) || Mem.emptyIn5(l) == 0) continue;
+                if (open || Plan.theirHalf(l) || Pat.empties(l) == 0) continue;
                 e += Plan.CONTEST_FARTHER;
             }
-            // lc25dd: a ruin we already marked (started) counts as STARTED_NEARER steps nearer; the mark left of the
-            // ruin is there for every tower pattern
-            if (l.x > 0 && ((t[l.y * w + l.x - 1] >> 3) & 3) != 0) e -= Plan.STARTED_NEARER;
+            // lc25dd: a ruin already started counts as STARTED_NEARER steps nearer (lc25: by our paint on it as last seen)
+            if (Mem.stN[s] >= Mem.STARTED) e -= Plan.STARTED_NEARER;
             if (e >= bd || (Mem.net > 0 && Nav.inTowerRange(l))) continue;
             boolean taken = false;
             for (int k = rs.length; --k >= 0; ) {
@@ -354,6 +364,12 @@ public class Jobs {
 
     static MapLocation exploreTarget() {
         MapLocation h = G.here;
+        // lc25: after the opening on big maps, by sector (Scout): my side first
+        if (G.BIG && !Plan.rushNow() && !Plan.lean()) {
+            MapLocation sc = Scout.target(true);
+            if (sc == null) sc = Scout.target(false);
+            if (sc != null) { exT = sc; exSince = G.round; return sc; }
+        }
         if (exT != null && G.cheb(h, exT) > 2 && Mem.code(exT.x, exT.y) == Mem.UNK && G.round - exSince < Plan.EXPLORE_MAX
                 && (Mem.net == 0 || !Nav.inTowerRange(exT)) && !isNoWay(exT)) return exT;
         if (exT != null && Clock.getBytecodesLeft() < 4000) return exT;
@@ -361,12 +377,6 @@ public class Jobs {
         if (Plan.rushNow() && G.home != null) {
             MapLocation m = Mem.mirror(G.home);
             if (Mem.code(m.x, m.y) == Mem.UNK && !isNoWay(m)) { exT = m; return exT; }
-        }
-        // v1.13 expansion: after the opening, the nearest cell no unit of ours has seen (shared through towers); the
-        // opening keeps its own search (the team knows little that early and the opening is the tightest on bytecodes)
-        if (G.BIG && !Plan.lean()) {
-            MapLocation sc = Mem.scoutCell(false);
-            if (sc != null && !isNoWay(sc)) { exT = sc; return exT; }
         }
         // nearest of 12 random unseen points on a 5-tile grid (cheap; a full sweep cost up to 4000 bytecodes)
         int bx = -1, by = -1, bd = 1 << 30;

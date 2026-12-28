@@ -124,11 +124,13 @@ public class Plan {
             }
         }
         // v1.1: splashers from the fifth unit on (they cover about 3.8 paint per tile against 5 for a soldier, 13 tiles a splash)
-        if (G.round < 120) {
+        if (G.round < 60) {
             int k = spawned % 4;
-            return k == 3 ? UnitType.MOPPER : (k == 1 && G.round >= 60 ? UnitType.SPLASHER : UnitType.SOLDIER);
+            return k == 3 ? UnitType.MOPPER : UnitType.SOLDIER;
         }
-        switch (spawned % 5) {
+        int k5 = spawned % 5;
+        if (G.round < BUILD_UNTIL) return k5 == 1 ? UnitType.SPLASHER : (k5 == 3 ? UnitType.MOPPER : UnitType.SOLDIER);
+        switch (k5) {
             case 1: case 3: return UnitType.SPLASHER;
             case 2: return UnitType.MOPPER;
             default: return UnitType.SOLDIER;
@@ -165,6 +167,13 @@ public class Plan {
     /** lc25dd: a ruin we already marked counts as this many steps nearer when a soldier picks its free ruin (r100, our
      *  half: 0.83 ruins a game had our paint and nobody on them) */
     static final int STARTED_NEARER = 6;
+
+    /** lc25 claims: rounds a claimed ruin stays taken past the claimant's arrival (walk back for paint included), for
+     *  soldiers that do not see it; a soldier that would be there CLAIM_FIRST rounds sooner takes it anyway */
+    static final int CLAIM_WORK = 45, CLAIM_FIRST = 8;
+    /** lc25: a ruin fact that changed in the last NEWS rounds is told before the older ones (a new tower of ours had the
+     *  lowest priority, so towers out of reach of its broadcast went on sending new soldiers there) */
+    static final int NEWS = 40;
 
     // lc25do contest module: the middle ruins. lc25dn against the champion (24 games): of the ~3.8 ruins a side has
     // towards the middle of its own half, at round 150 we held 1.3 and the champion 0.6 of them, the champion 1.8 of
@@ -263,19 +272,12 @@ public class Plan {
 
     static boolean danger(MapLocation ru) {
         if (Mem.nEnemyUnits >= DANGER_UNITS) return true;
-        int w = G.W, h = G.H, n = 0;
-        for (int dx = -4; dx <= 4; dx++) {
-            int x = ru.x + dx;
-            if (x < 0 || x >= w) continue;
-            int m = 20 - dx * dx;
-            for (int dy = -4; dy <= 4; dy++) {
-                if (dy * dy > m) continue;
-                int y = ru.y + dy;
-                if (y < 0 || y >= h) continue;
-                if ((Mem.tile[y * w + x] & 7) == Mem.ENEMY && ++n >= DANGER_PAINT) return true;
-            }
+        int n = 0, sh = ru.x - 4;   // lc25: by the bit rows, 250 bytecodes in place of 2000
+        for (int y = ru.y > 4 ? ru.y - 4 : 0, y1 = ru.y + 4 < G.H ? ru.y + 4 : G.H - 1; y <= y1; y++) {
+            long r = Mem.bbE[y];
+            if (r != 0) n += Integer.bitCount((int) (sh >= 0 ? r >>> sh : r << -sh) & Mem.VIS[y - ru.y + 4]);
         }
-        return false;
+        return n >= DANGER_PAINT;
     }
 
     /** defense module v2: a ruin near the mirror line is a front ruin. g = |P - mirror(P)| over the largest such
@@ -323,15 +325,15 @@ public class Plan {
 
     /** lc25da: the pattern an empty tile in a free ruin's 5x5 is painted for ahead of marking (the next tower's type
      *  without the danger and front checks, which read 69 tiles); cached for the round */
-    static int expRound = -100, expPat;
-    static int expectPat() {
+    static int expRound = -100, expTy;
+    static int expectType() {
         if (G.round - expRound >= 8) {
             expRound = G.round;
             Mem.countPlanned(null);
-            expPat = paintNext(G.rc.getNumberTowers() + Mem.plM + Mem.plP + Mem.plD, Mem.countTowers(1, 1) + Mem.plM,
-                    Mem.countTowers(1, 0) + Mem.plP) ? Mem.PAT_PAINT : Mem.PAT_MONEY;
+            expTy = paintNext(G.rc.getNumberTowers() + Mem.plM + Mem.plP + Mem.plD, Mem.countTowers(1, 1) + Mem.plM,
+                    Mem.countTowers(1, 0) + Mem.plP) ? 0 : 1;
         }
-        return expPat;
+        return expTy;
     }
 
     /** lc25db: our paint towers as this unit knows them, recounted every 8 rounds */
@@ -347,6 +349,32 @@ public class Plan {
     /** lc25dm: 2 -> 1, with sites over our towers' rings allowed off the grid: a pattern pays 3 chips a round per money
      *  tower as well, and next to our towers it is inside our area and close to where units refill */
     static final int SRP_FREE_PAINT_TOWERS = 1;
+    /** lc25ek build economy: until this round three of five spawns are soldiers (one splasher, one mopper) */
+    static final int BUILD_UNTIL = 200;
+    /** lc25ek build economy: from this round a soldier without a tower job looks for pattern sites anywhere within
+     *  SRP_REACH (off the 4-grid within SRP_REACH_OFF), over our money towers' rings too; SRP_PAIR: at most this many other soldiers of ours at a site */
+    static final int SRP_FREE_ROUND = 40, SRP_REACH = 10, SRP_REACH_OFF = 8, SRP_PAIR = 1;
+    /** lc25: a pattern begun by one of ours (centre marked) counts as SRP_BEGUN steps nearer; after a search that found
+     *  nothing the soldier rests SRP_REST rounds or 3 steps */
+    static final int SRP_BEGUN = 4, SRP_REST = 8;
+
+    /** lc25 ground paint waits. Both sides hand their soldiers the same paint by round 200 and get as many soldier turns
+     *  out of it, but on big maps in rounds 61-200 ours put 232 paint actions on plain ground against the champion's 119,
+     *  moved on 39% of their turns in r61-100 (champion 82%) and had seen 36% of the map by r100 (50%): of 7.6 free clean
+     *  ruins on our half with nobody on them, 6.4 had never been in any unit's sight. A ground tile brings nothing back; a
+     *  tower's 120 paint brings 500, a pattern's 125 brings 3 a round to every tower. So until GROUND_BIG (maps of 2100+
+     *  tiles) or GROUND_MID (1001+) a soldier paints plain ground only with a tower's worth and a walk's in hand, and goes
+     *  looking for ruins instead */
+    static final int GROUND_BIG = 200, GROUND_MID = 120;
+    static int groundRound = -1, groundKeep;
+    static boolean groundOk(int paint) {
+        if (groundRound < 0) {
+            int a = G.W * G.H;
+            groundRound = a >= 2100 ? GROUND_BIG : (a > 1000 ? GROUND_MID : 0);
+            groundKeep = a >= 2100 ? 170 : 130;
+        }
+        return G.round >= groundRound || paint >= groundKeep || G.type != UnitType.SOLDIER;
+    }
 
     /** where a new unit is placed: the tile nearest the map center (rush: nearest the enemy's mirror of home) */
     static MapLocation spawnAim() {

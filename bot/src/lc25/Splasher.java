@@ -45,8 +45,8 @@ public class Splasher {
                     }
                     if (f != null) Nav.goTo(f);
                 }
-                // the splash costs about 5500; skip it when the whole-vision counts say no center can reach the bar
-                if (ready && Clock.getBytecodesLeft() > 6500 && G.fullScan) {
+                // skip the splash (about 2500) when the whole-vision counts say no center can reach the bar
+                if (ready && Clock.getBytecodesLeft() > 4000 && G.fullScan) {
                     // lc25cb: at the goal with a fresh look and no splash: the goal is stale (painted meanwhile), drop
                     // it so the next turn looks again (lc25ca kept it: ready with a goal never looks again, and the
                     // splasher stood there for good)

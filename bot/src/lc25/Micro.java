@@ -192,43 +192,72 @@ public class Micro {
     static final int[] GDX = {0, 2, -2, 0, 0, 2, 2, -2, -2, 4, -4, 0, 0, 4, 4, -4, -4, 2, 2, -2, -2};
     static final int[] GDY = {0, 0, 0, 2, -2, 2, -2, 2, -2, 0, 0, 4, -4, 2, -2, 2, -2, 4, -4, 4, -4};
     static final int[] GPEN = {0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2};
-    static long[] gE = new long[13], gM = new long[13], gS = new long[13];
+    static long[] gE = new long[13], gM = new long[13], gS = new long[13], kp = new long[13];
     static MapLocation goal;
 
-    /** the lattice point in sight where a splash scores most by memory (enemy paint within r2 2 of the center: 3, an
-     *  empty tile within r2 4: 1), less a point per step past 2 to get it in reach; not one with our secondary paint
-     *  in reach (a pattern) or in a known enemy tower's range. Sets and returns goal, null if none reaches minScore.
-     *  Row bitboards of Mem, about 2500 bytecodes. */
-    static MapLocation splashGoal(int minScore) {
-        int hx = G.here.x, hy = G.here.y, W = G.W, H = G.H;
-        long full = (1L << W) - 1;
-        long[] bE = Mem.bbE, bB = Mem.bbBad, bP = Mem.bbP, bS = Mem.bbS, E = gE, M = gM, S = gS;
+    /** lc25: the tiles of rows hy - 6 .. hy + 6 that soldiers of ours are painting a pattern on: the 5x5 of started free
+     *  ruins in sight and of our resource patterns. A splash is all primary, so it does not help there and is not scored */
+    static void keepRows() {
+        long[] K = kp, bk = Mem.bbK;
+        for (int i = 13; --i >= 0; ) K[i] = 0;
+        int y0 = G.here.y - 6, a = y0 - 2 < 0 ? 0 : y0 - 2, b = y0 + 14 < G.H ? y0 + 14 : G.H - 1;
+        for (int y = a; y <= b; y++) {
+            long r = bk[y];
+            if (r != 0) keep5(r | r << 1 | r >>> 1 | r << 2 | r >>> 2, y - y0);
+        }
+        for (int k = Mem.nFr; --k >= 0; ) {
+            int s = Mem.frS[k];
+            if (Mem.stN[s] > 0 && Mem.owner[s] == 0) keep5(31L << (Mem.ruin[s].x - 2), Mem.ruin[s].y - y0);
+        }
+    }
+
+    static void keep5(long r, int i) {
+        for (int j = i > 2 ? i - 2 : 0, e = i < 10 ? i + 2 : 12; j <= e; j++) kp[j] |= r;
+    }
+
+    /** rows hy - 6 .. hy + 6 of enemy paint, empty tiles that count and our secondary paint, each shifted left by one: bits
+     *  x-1, x, x+1 of a row are (v >>> x) & 7 */
+    static void splashRows() {
+        keepRows();
+        int hy = G.here.y, H = G.H;
+        long full = (1L << G.W) - 1;
+        long[] bE = Mem.bbE, bB = Mem.bbBad, bP = Mem.bbP, bS = Mem.bbS, E = gE, M = gM, S = gS, K = kp;
         for (int i = 13; --i >= 0; ) {
             int y = hy - 6 + i;
             if (y < 0 || y >= H) { E[i] = 0; M[i] = 0; S[i] = 0; continue; }
             E[i] = bE[y] << 1;
-            M[i] = (~(bB[y] | bP[y] | bS[y]) & full) << 1;
+            M[i] = (~(bB[y] | bP[y] | bS[y] | K[i]) & full) << 1;
             S[i] = bS[y] << 1;
         }
-        // E, M, S hold each row shifted left by one: bits x-1, x, x+1 of a row are (v >>> x) & 7
+    }
+
+    /** the score of a splash at (x, y), row i of the rows above: enemy paint within r2 2 3 each (only there is it
+     *  overwritten), empty tiles within r2 4 1 each; -1000 with our secondary paint in reach (v1.9: a splash is all
+     *  primary; never break a ring or pattern) */
+    static int splashAt(int x, int i) {
+        long[] E = gE, M = gM, S = gS;
+        long s0 = S[i], m0 = M[i];
+        if ((((S[i - 1] | s0 | S[i + 1]) >>> x) & 7 | ((S[i - 2] | S[i + 2]) >>> (x + 1)) & 1 | ((s0 << 1) >>> x) & 1 | (s0 >>> (x + 3)) & 1) != 0)
+            return -1000;
         int[] P = POP3;
+        return 3 * (P[(int) (E[i - 1] >>> x) & 7] + P[(int) (E[i] >>> x) & 7] + P[(int) (E[i + 1] >>> x) & 7])
+                + P[(int) (M[i - 1] >>> x) & 7] + P[(int) (m0 >>> x) & 7] + P[(int) (M[i + 1] >>> x) & 7]
+                + ((int) (M[i - 2] >>> (x + 1)) & 1) + ((int) (M[i + 2] >>> (x + 1)) & 1)
+                + ((int) ((m0 << 1) >>> x) & 1) + ((int) (m0 >>> (x + 3)) & 1);
+    }
+
+    /** the lattice point in sight where a splash scores most by memory (enemy paint within r2 2 of the center: 3, an
+     *  empty tile within r2 4: 1), less a point per step past 2 to get it in reach; not one with our secondary paint
+     *  in reach (a pattern) or in a known enemy tower's range. Sets and returns goal, null if none reaches minScore.
+     *  Row bitboards of Mem, about 3000 bytecodes. */
+    static MapLocation splashGoal(int minScore) {
+        splashRows();
+        int hx = G.here.x, hy = G.here.y, W = G.W, H = G.H, bs = minScore - 1;
         MapLocation best = null;
-        int bs = minScore - 1;
         for (int k = 21; --k >= 0; ) {
             int x = hx + GDX[k], y = hy + GDY[k];
             if (x < 0 || y < 0 || x >= W || y >= H) continue;
-            int i = y - hy + 6;
-            long m0 = M[i];
-            int v = 3 * (P[(int) ((E[i - 1] >>> x) & 7)] + P[(int) ((E[i] >>> x) & 7)] + P[(int) ((E[i + 1] >>> x) & 7)])
-                    + P[(int) ((M[i - 1] >>> x) & 7)] + P[(int) ((m0 >>> x) & 7)] + P[(int) ((M[i + 1] >>> x) & 7)]
-                    + (int) ((M[i - 2] >>> (x + 1)) & 1) + (int) ((M[i + 2] >>> (x + 1)) & 1)
-                    + (int) (((m0 << 1) >>> x) & 1) + (int) ((m0 >>> (x + 3)) & 1) - GPEN[k];
-            if (v <= bs) continue;
-            if ((((S[i - 1] | S[i] | S[i + 1]) >>> x) & 7) != 0 || (((S[i - 2] | S[i + 2]) >>> (x + 1)) & 1) != 0
-                    || (((S[i] << 1) >>> x) & 1) != 0 || ((S[i] >>> (x + 3)) & 1) != 0) continue;
-            // lc25cb: the bit count is an upper bound; score the 13 tiles the way splash() will (our marked tiles -3:
-            // a tower pattern being painted drew lc25ca splashers that then would not splash there)
-            v = exactScore(x, y) - GPEN[k];
+            int v = splashAt(x, y - hy + 6) - GPEN[k];
             if (v <= bs) continue;
             MapLocation c = new MapLocation(x, y);
             if (Mem.net > 0 && Nav.inTowerRange(c)) continue;
@@ -239,80 +268,36 @@ public class Micro {
         return best;
     }
 
-    static final int[] SDX = {2, -2, 0, 0, 0, 1, -1, 0, 0, 1, 1, -1, -1};
-    static final int[] SDY = {0, 0, 2, -2, 0, 0, 0, 1, -1, 1, -1, 1, -1};
-
-    /** lc25cb: splash()'s score of a center from memory (no enemy tower bonus: goals stay out of tower range) */
-    static int exactScore(int x, int y) {
-        char[] t = Mem.tile;
-        int W = G.W, H = G.H, s = 0;
-        for (int k = 13; --k >= 0; ) {
-            int px = x + SDX[k], py = y + SDY[k];
-            if (px < 0 || py < 0 || px >= W || py >= H) continue;
-            int v = t[py * W + px], code = v & 7;
-            if (code == Mem.ALLY_S) return -1000;
-            if (((v >> 3) & 3) != 0 && code != Mem.ENEMY) s -= 3;
-            else if (code == Mem.EMPTY) s++;
-            else if (code == Mem.ENEMY && k >= 4) s += 3;
-        }
-        return s;
-    }
+    static final int[] SDX = {2, -2, 0, 0, 1, 1, -1, -1, 1, -1, 0, 0, 0}, SDY = {0, 0, 2, -2, 1, -1, 1, -1, 0, 0, 1, -1, 0};
 
     // ---------------- splash where it paints the most ----------------
-    static int[] vNear = new int[81], vFar = new int[81];
-
-    /** score each reachable center: empty +1, enemy paint +3 if within r2 2 of the center (only there is it
-     *  overwritten), enemy tower +25, our marked tile -3. Values are filled once into 9x9 grids around me. */
+    /** splash the best center in reach (r2 4) by splashAt, an enemy tower within r2 4 of it 25 more */
     static boolean splash(int minScore) throws GameActionException {
         if (!G.rc.isActionReady() || G.rc.getPaint() < 50) return false;
-        MapLocation h = G.here;
-        int w = G.W, hh = G.H;
-        char[] t = Mem.tile;
-        int[] vn = vNear, vf = vFar;
-        for (int gx = 0; gx < 9; gx++) {
-            int x = h.x + gx - 4;
-            boolean inX = x >= 0 && x < w;
-            for (int gy = 0; gy < 9; gy++) {
-                int g = gx * 9 + gy;
-                int y = h.y + gy - 4;
-                if (!inX || y < 0 || y >= hh) { vn[g] = 0; vf[g] = 0; continue; }
-                int v = t[y * w + x];
-                int code = v & 7;
-                int a, b;
-                if (code == Mem.ALLY_S) { a = -1000; b = -1000; }   // v1.9: a splash is all primary; never break a ring or pattern
-                else if (((v >> 3) & 3) != 0 && code != Mem.ENEMY) { a = -3; b = -3; }
-                else if (code == Mem.EMPTY) { a = 1; b = 1; }
-                else if (code == Mem.ENEMY) { a = 3; b = 0; }
-                else if (code == Mem.RUIN && (v >> 5) > 0 && Mem.owner[(v >> 5) - 1] == 2) { a = 25; b = 25; }
-                else { a = 0; b = 0; }
-                vn[g] = a;
-                vf[g] = b;
+        splashRows();
+        int hx = G.here.x, hy = G.here.y, W = G.W, H = G.H, bs = minScore - 1, bx = 0, by = 0;
+        for (int k = 13; --k >= 0; ) {
+            int x = hx + SDX[k], y = hy + SDY[k];
+            if (x < 0 || y < 0 || x >= W || y >= H) continue;
+            int v = splashAt(x, y - hy + 6);
+            if (v < 0) continue;
+            for (int e = Mem.net; --e >= 0; ) {
+                int ex = Mem.et[e].x - x, ey = Mem.et[e].y - y;
+                if (ex * ex + ey * ey <= 4) v += 25;
             }
+            if (v > bs) { bs = v; bx = x; by = y; }
         }
-        MapLocation best = null;
-        int bs = minScore - 1;
-        for (int cx = -2; cx <= 2; cx++) {
-            for (int cy = -2; cy <= 2; cy++) {
-                if (cx * cx + cy * cy > 4) continue;
-                int x0 = h.x + cx, y0 = h.y + cy;
-                if (x0 < 0 || y0 < 0 || x0 >= w || y0 >= hh) continue;
-                int g = (cx + 4) * 9 + (cy + 4);
-                int s = vn[g] + vn[g - 9] + vn[g + 9] + vn[g - 1] + vn[g + 1] + vn[g - 10] + vn[g - 8] + vn[g + 8] + vn[g + 10]
-                        + vf[g - 18] + vf[g + 18] + vf[g - 2] + vf[g + 2];
-                if (s > bs) { bs = s; best = new MapLocation(x0, y0); }
-            }
-        }
-        if (best != null && G.rc.canAttack(best)) {
-            G.rc.attack(best, false);
-            G.why(Plan.NAMES[Jobs.job], best, "splash score " + bs);
-            return true;
-        }
-        return false;
+        if (bs < minScore) return false;
+        MapLocation best = new MapLocation(bx, by);
+        if (!G.rc.canAttack(best)) return false;
+        G.rc.attack(best, false);
+        G.why(Plan.NAMES[Jobs.job], best, "splash score " + bs);
+        return true;
     }
 
     // ---------------- mopper ----------------
     /** swing if it hits 2+ enemies, else drain an adjacent enemy, else clean adjacent enemy paint (tiles in the
-     *  5x5 around focus first, then marked tiles), else give paint to a low ally */
+     *  5x5 around focus first, then those of patterns being painted), else give paint to a low ally */
     static boolean mop(MapLocation focus) throws GameActionException {
         if (!G.rc.isActionReady()) return false;
         RobotInfo[] rs = Mem.robots;
@@ -350,6 +335,7 @@ public class Micro {
         MapLocation best = null;
         int bs = -1;
         int w = G.W;
+        boolean kept = false;
         for (int dx = -1; dx <= 1; dx++) {
             for (int dy = -1; dy <= 1; dy++) {
                 int x = h.x + dx, y = h.y + dy;
@@ -358,7 +344,10 @@ public class Micro {
                 if ((v & 7) != Mem.ENEMY) continue;
                 int s = 1;
                 if (focus != null && Math.abs(x - focus.x) <= 2 && Math.abs(y - focus.y) <= 2) s = 20;
-                else if (((v >> 3) & 3) != 0) s = 10;
+                else {   // lc25: a pattern of ours is being painted there (keepRows)
+                    if (!kept) { kept = true; keepRows(); }
+                    if (((kp[dy + 6] >>> x) & 1) != 0) s = 10;
+                }
                 if (s > bs) { bs = s; best = new MapLocation(x, y); }
             }
         }
@@ -404,88 +393,81 @@ public class Micro {
     }
 
     // ---------------- soldier painting ----------------
-    /** paint one tile: a marked tile with the wrong color, else the nearest empty unmarked tile (mine first) */
+    static final int[] REACH7 = {8, 62, 62, 127, 62, 62, 8};   // rows -3 .. 3 of the disc r2 9, bit dx + 3
+
+    /** lc25: paint one tile in passing, by the bit rows and without marks: what a free ruin in reach still needs (its type
+     *  as our paint there says, else the one to come next; a single tile already keeps the enemy from finishing it without
+     *  a mopper), then what a resource pattern begun by one of ours needs, then plain ground if it may (Plan.groundOk) */
     static void paintAny() throws GameActionException {
         if (!G.rc.isActionReady() || G.rc.getPaint() < 25) return;
-        boolean lean = G.type == UnitType.SOLDIER && Plan.lean();   // v1.10 opening: pattern tiles only
-        MapLocation h = G.here;
-        int w = G.W;
-        char[] t = Mem.tile;
-        MapLocation best = null;
-        boolean bestSec = false;
-        int bs = 1 << 30;
-        // lc25do contest: the empty tiles of the nearest dirty free ruin's 5x5 (the enemy painted in it) come right
-        // after marked ones: our paint there cannot be painted over, so the enemy needs a mopper before it can finish
-        MapLocation dz = lean ? null : Mem.knownDirty;
-        int zx = -99, zy = -99;
-        if (dz != null && G.cheb(h, dz) <= 5) { zx = dz.x; zy = dz.y; }
-        for (int dx = -3; dx <= 3; dx++) {
-            int x = h.x + dx;
-            if (x < 0 || x >= w) continue;
-            for (int dy = -3; dy <= 3; dy++) {
-                int d = dx * dx + dy * dy;
-                if (d > 9) continue;
-                int y = h.y + dy;
-                if (y < 0 || y >= G.H) continue;
-                int v = t[y * w + x];
-                int code = v & 7, mk = (v >> 3) & 3;
-                int s;
-                boolean sec = false;
-                if (mk != 0) {
-                    int want = mk == 2 ? Mem.ALLY_S : Mem.ALLY_P;
-                    if (code == want || code == Mem.ENEMY || code == Mem.UNK) continue;
-                    // lc25db: a mark (often an old one in memory) against our paint inside an active pattern of ours:
-                    // leave it (lc25da: most patterns our own units broke were repainted here by passing soldiers)
-                    if (code != Mem.EMPTY && Soldier.inActiveSrp(x, y)) continue;
-                    s = d;
-                    sec = mk == 2;
-                } else if (code == Mem.EMPTY && !lean) {
-                    s = (x - zx <= 2 && zx - x <= 2 && y - zy <= 2 && zy - y <= 2) ? 50 + d : 100 + d;
-                    sec = ((Mem.LAT >> (((x + 2) & 3) * 4 + ((y + 2) & 3))) & 1) != 0;   // v1.13: 4-grid pattern colours
-                } else continue;
-                if (s < bs) { bs = s; best = new MapLocation(x, y); bestSec = sec; }
+        int hx = G.here.x, hy = G.here.y, sh = hx - 5, W = G.W, H = G.H;
+        int y0 = hy > 5 ? hy - 5 : 0, y1 = hy + 5 < H ? hy + 5 : H - 1;
+        long[] bR = Mem.bbR, bK = Mem.bbK, bC = Mem.bbC;
+        int bd = 99, bx = 0, by = 0, bt = 0;
+        for (int y = y0; y <= y1; y++) {
+            long r = bR[y];
+            if (r == 0) continue;
+            for (int m = (int) (sh >= 0 ? r >>> sh : r << -sh) & 2047; m != 0; m &= m - 1) {
+                int x = sh + Integer.numberOfTrailingZeros(m), s = (Mem.tile[y * W + x] >> 5) - 1;
+                if (s < 0 || Mem.owner[s] != 0 || x < 2 || y < 2 || x + 2 >= W || y + 2 >= H) continue;
+                int dx = x > hx ? x - hx : hx - x, dy = y > hy ? y - hy : hy - y, d = dx > dy ? dx : dy;
+                if (d >= bd) continue;
+                int t = Pat.typeOf(s);
+                Pat.look(x, y, Pat.OF[t], Pat.RING);
+                if ((Pat.wrong & Pat.disc(Pat.HW9, 3, x - hx, y - hy)) == 0) continue;
+                bd = d; bx = x; by = y; bt = t;
             }
         }
-        if (best != null && bs >= 50) {
-            // v1.13b: an empty tile in the 5x5 of a ruin we may build on takes the money tower's colour (most towers are
-            // money towers; with the grid colour there, towers 7-8 took 36-39 paint actions instead of 24-26), and one in
-            // the 5x5 of our own tower that tower's colour
-            int bx = best.x, by = best.y;
-            search:
-            for (int dx = -2; dx <= 2; dx++) {
-                int x = bx + dx;
-                if (x < 0 || x >= w) continue;
-                for (int dy = -2; dy <= 2; dy++) {
-                    int y = by + dy;
-                    if (y < 0 || y >= G.H) continue;
-                    int v = t[y * w + x];
-                    if ((v & 7) != Mem.RUIN) continue;
-                    int s = (v >> 5) - 1;
-                    if (s < 0) continue;
-                    int o = Mem.owner[s], pat;
-                    if (o == 0) pat = Plan.expectPat();   // lc25da: the type the next tower will likely take
-                    else if (o == 1) { int tt = Mem.ttype[s]; pat = tt == 0 ? Mem.PAT_PAINT : (tt == 1 ? Mem.PAT_MONEY : Mem.PAT_DEF); }
-                    else break search;
-                    bestSec = ((pat >> ((2 - dx) * 5 + (2 - dy))) & 1) != 0;   // the tile is at (-dx, -dy) from the ruin
-                    break search;
-                }
+        if (bd < 99) {
+            Pat.look(bx, by, Pat.OF[bt], Pat.RING);
+            if (Soldier.dab(bx, by, Pat.nearest(Pat.wrong & Pat.disc(Pat.HW9, 3, bx - hx, by - hy), hx - bx, hy - by))) return;
+        }
+        for (int y = y0; y <= y1; y++) {
+            long r = bK[y] & ~bC[y];
+            if (r == 0) continue;
+            for (int m = (int) (sh >= 0 ? r >>> sh : r << -sh) & 2047; m != 0; m &= m - 1) {
+                int x = sh + Integer.numberOfTrailingZeros(m);
+                if (x < 2 || y < 2 || x + 2 >= W || y + 2 >= H) continue;
+                Pat.look(x, y, Pat.SRP, Pat.FULL);
+                int q = Pat.en != 0 ? 0 : Pat.wrong & Pat.disc(Pat.HW9, 3, x - hx, y - hy);
+                if (q != 0 && Soldier.dab(x, y, Pat.nearest(q, hx - x, hy - y))) return;
             }
         }
-        if (best != null && G.rc.canAttack(best)) {
-            // lc25db: memory of a tile outside this turn's small scan can be a turn old: look again before painting
-            // (lc25da: 4 new patterns had a tile repainted by a soldier that still thought it empty or unmarked)
-            if (h.distanceSquaredTo(best) > Mem.scanR2 || Mem.scanRound != G.round) {
-                MapInfo mi = G.rc.senseMapInfo(best);
-                PaintType p = mi.getPaint();
-                if (bs >= 50) { if (p != PaintType.EMPTY) return; }
-                else {
-                    PaintType m = mi.getMark();
-                    if (m == PaintType.EMPTY || m == p || p.isEnemy()) return;
-                    bestSec = m == PaintType.ALLY_SECONDARY;
-                }
-            }
-            G.rc.attack(best, bestSec);
-            Mem.setCode(best, bestSec ? Mem.ALLY_S : Mem.ALLY_P);
+        if (Plan.lean() || !Plan.groundOk(G.rc.getPaint())) return;   // v1.10 opening: pattern tiles only; lc25: plain ground waits
+        long full = W >= 64 ? -1L : (1L << W) - 1;
+        long[] bB = Mem.bbBad, bP = Mem.bbP, bS = Mem.bbS;
+        sh = hx - 3;
+        bd = 99;
+        for (int y = hy > 3 ? hy - 3 : 0, y2 = hy + 3 < H ? hy + 3 : H - 1; y <= y2; y++) {
+            long r = ~(bB[y] | bP[y] | bS[y]) & full;
+            int m = (int) (sh >= 0 ? r >>> sh : r << -sh) & REACH7[y - hy + 3];
+            if (m == 0) continue;
+            int a = Integer.numberOfTrailingZeros(m >>> 3), l = Integer.numberOfLeadingZeros(m & 7) - 28;   // steps right, left
+            if ((m & 7) == 0 || a < l) l = -a;
+            int d = l * l + (y - hy) * (y - hy);
+            if (d < bd) { bd = d; bx = hx - l; by = y; }
         }
+        if (bd == 99) return;
+        MapLocation c = new MapLocation(bx, by);
+        if (!G.rc.canAttack(c)) return;
+        boolean sec = ground(bx, by);
+        G.rc.attack(c, sec);
+        Mem.setCode(bx, by, sec ? Mem.ALLY_S : Mem.ALLY_P);
+    }
+
+    /** the colour of plain ground: in the 5x5 of our own tower that tower's, else the 4-grid resource pattern's (v1.13) */
+    static boolean ground(int x, int y) {
+        int sh = x - 2, y1 = y + 2 < G.H ? y + 2 : G.H - 1;
+        for (int yy = y > 2 ? y - 2 : 0; yy <= y1; yy++) {
+            long r = Mem.bbR[yy];
+            if (r == 0) continue;
+            int m = (int) (sh >= 0 ? r >>> sh : r << -sh) & 31;
+            if (m == 0) continue;
+            int rx = sh + Integer.numberOfTrailingZeros(m), s = (Mem.tile[yy * G.W + rx] >> 5) - 1;
+            if (s < 0 || Mem.owner[s] == 2) break;
+            int t = Mem.owner[s] == 1 ? Mem.ttype[s] : Pat.typeOf(s);
+            return ((Pat.OF[t] >> ((y - yy + 2) * 5 + x - rx + 2)) & 1) != 0;
+        }
+        return ((Mem.LAT >> (((x + 2) & 3) * 4 + ((y + 2) & 3))) & 1) != 0;
     }
 }

@@ -4,7 +4,7 @@ import battlecode.common.*;
 
 /** World model kept by each unit: tile memory, ruins and towers, map symmetry, and what it sensed this turn.
  *  Facts only, no preferences: the queries take every threshold as an argument.
- *  tile[y*W+x] packs: bits 0-2 code, bits 3-4 our mark (1 primary, 2 secondary), bits 5+ ruin slot + 1. */
+ *  tile[y*W+x] packs: bits 0-2 code, bit 3 our mark (the centre of a resource pattern), bits 5+ ruin slot + 1. */
 public class Mem {
     static final int UNK = 0, WALL = 1, RUIN = 2, EMPTY = 3, ALLY_P = 4, ENEMY = 5, ALLY_S = 6;
     static char[] tile;   // lc25eh health: char[] (values < 65536: code, mark, ruin slot << 5)
@@ -25,13 +25,40 @@ public class Mem {
     static MapLocation ringSite;               // v1.9 supply, step 3: a level-2 ally money tower whose ring is unfinished
     static int ringSeen;                       // round ringSite was last checked
     static int[] noRb = new int[MAXR];         // v1.9 supply: ally tower is no rebuild target until then (level 2+: never)
+    // lc25 claims: a soldier on a tower job tells the towers it passes which free ruin it goes to; they pass it on.
+    // lc25ek against the champion on big maps (to round 200, a game): 18 of the 44 tower trips ended with nothing painted
+    // because another soldier's tower stood there by then (172 turns of 677); before 15 of them a tower in reach of the
+    // soldier could have known that somebody was on it. Here: the round of the newest claim, its steps / 2 (31: given
+    // up), the round the claimant should be there, and the round the claim runs out for units that do not see the ruin
+    static int[] clAt = new int[MAXR], clSt = new int[MAXR], clArr = new int[MAXR], clEnd = new int[MAXR];
+    static int[] clCast = new int[MAXR], factCast = new int[MAXR];   // towers: newest claim / change already broadcast
+    static int[] clBy = new int[MAXR];                              // towers: the unit it came from (0: another tower)
+
+    static int arrival(int at, int st) {
+        return at + st * 5 / 2 + 4;   // 2 steps per unit of st, 1.25 rounds a step
+    }
+
+    static void setClaim(int s, int at, int st) {
+        clAt[s] = at;
+        clSt[s] = st;
+        clArr[s] = st == 31 ? 0 : arrival(at, st);
+        clEnd[s] = st == 31 ? 0 : clArr[s] + Plan.CLAIM_WORK;
+    }
+
+    /** another soldier has free ruin s: leave it. Not if I would be there Plan.CLAIM_FIRST rounds before it, nor if I
+     *  see the ruin and it should be there by now (then who stands there decides, as before) */
+    static boolean claimed(int s, MapLocation l, int d) {
+        if (clEnd[s] <= G.round || s == Comms.myS) return false;
+        if (arrival(G.round, d >> 1) + Plan.CLAIM_FIRST <= clArr[s]) return false;
+        return G.round < clArr[s] || G.here.distanceSquaredTo(l) > 20;
+    }
 
     static int sym = 7, symReported = 7;       // bit0 rotation, bit1 mirror x, bit2 mirror y
 
     static int PAT_PAINT, PAT_MONEY, PAT_DEF, PAT_SRP; // bit 5*(dx+2)+(dy+2) set = secondary color
 
     // sensed this turn
-    static MapInfo[] near;
+
     static RobotInfo[] robots;
     static int nAllyUnits, nEnemyUnits, nEnemyPaint, nEmptyNear;
     static RobotInfo nearestEnemyUnit, nearestEnemyTower;
@@ -44,13 +71,14 @@ public class Mem {
     static int towerVer;                  // lc25cc: count of ruins whose owner changed in memory (Jobs.noWay retries on news)
     static int wallVer;                   // lc25be: count of walls and ruins learnt (the pathing re-checks its path on a change)
     static long[] bbWall;                 // lc25be: walls and ruins (never change back), for the pathing's local BFS
-    // lc25da economy: centres of our active resource patterns this unit has seen (set when seen, cleared when a check
-    // finds one gone), so a new pattern off the 4-grid never repaints tiles of an active one at a clashing offset
-    static long[] bbC;
-    // lc25db: our marks as bit rows (secondary / primary), kept in step with tile[] by the scan, so a pattern site is
-    // checked against other patterns' marks in 5 rows (lc25da: 40 of the 48 patterns our own units broke were marked
-    // over by a new pattern at a clashing offset, and passing soldiers painted the tiles to the new marks)
-    static long[] bbMS, bbMP;
+    static long[] bbR;                    // lc25: ruins (tower or not)
+    // lc25: the centres of our resource patterns, begun or done: tiles of our secondary paint that carry our mark (free;
+    // Soldier.buildSrp puts it there), and those of them that are active, as last seen
+    static long[] bbK, bbC;
+    // lc25: free ruins, as last seen: our tiles on the 5x5 and the tower type they say (Pat.read; -1: it does not tell);
+    // the slots of the free ruins in sight this turn
+    static int[] stN = new int[MAXR], stT = new int[MAXR], frS = new int[16];
+    static int nFr;
 
     /** v1.13c: only the boards whose bit changes (rewriting all six cost about 80 bytecodes a tile: a new soldier's first
      *  scan of ~69 unknown tiles put 69% of first turns over the limit, lc25ad 9%) */
@@ -59,7 +87,7 @@ public class Mem {
         if (oc == c) return;
         long bit = 1L << x;
         // bbBad starts all ones (unknown is bad), so unknown, wall and ruin clear and set it like enemy paint
-        if (oc == ALLY_S) bbS[y] &= ~bit;
+        if (oc == ALLY_S) { bbS[y] &= ~bit; bbK[y] &= ~bit; bbC[y] &= ~bit; }
         else if (oc == ALLY_P) bbP[y] &= ~bit;
         else if (oc == ENEMY) { bbE[y] &= ~bit; bbBad[y] &= ~bit; }
         else if (oc != EMPTY) bbBad[y] &= ~bit;
@@ -69,6 +97,7 @@ public class Mem {
         else if (c != EMPTY) bbBad[y] |= bit;
         if (c == WALL || c == RUIN) {
             bbWall[y] |= bit;
+            if (c == RUIN) bbR[y] |= bit;
             wallVer++;
         }
     }
@@ -77,8 +106,10 @@ public class Mem {
     // towers. Cell c = cy * CW + cx is bit c % 24 of word c / 24 (a message carries one word).
     static int CW, CH, NC, NW;
     static int[] cellSeen = new int[6], cellSent = new int[6];
+    static int[] cellCast = new int[6];   // lc25: towers: what they have broadcast of it
+    static int[] cellMine = new int[6];   // lc25: seen by me and not told to any tower yet
+    static int[] cellAt = new int[6];     // lc25: round the word last grew
     static int[] cellSkip;            // this unit: cell -> round until it does not scout it again (could not get there)
-    static int scoutC = -1, scoutSince, scoutPicked;
 
     static void init() throws GameActionException {
         // lc25eh health: new int[W*H] cost W*H bytecodes (3600 on a 60x60 map); String.repeat and toCharArray are
@@ -86,7 +117,7 @@ public class Mem {
         tile = "\0".repeat(G.W * G.H).toCharArray();
         int hh = G.H;
         long all = G.W >= 64 ? -1L : (1L << G.W) - 1;
-        bbBad = new long[hh]; bbE = new long[hh]; bbS = new long[hh]; bbP = new long[hh]; bbWall = new long[hh]; bbC = new long[hh]; bbMS = new long[hh]; bbMP = new long[hh];
+        bbBad = new long[hh]; bbE = new long[hh]; bbS = new long[hh]; bbP = new long[hh]; bbWall = new long[hh]; bbC = new long[hh]; bbK = new long[hh]; bbR = new long[hh];
         for (int y = hh; --y >= 0; ) bbBad[y] = all;
         CW = (G.W + 4) / 5;
         CH = (G.H + 4) / 5;
@@ -97,6 +128,7 @@ public class Mem {
         PAT_MONEY = GameConstants.MONEY_TOWER_PATTERN;
         PAT_DEF = GameConstants.DEFENSE_TOWER_PATTERN;
         PAT_SRP = GameConstants.RESOURCE_PATTERN;
+        if (G.BIG) Scout.init();   // lc25
     }
     /** v1.13 economy: the resource pattern tiles the plane with period 4; a centre on x%4==2, y%4==2 needs tile (x, y)
      *  to be secondary exactly when bit ((x+2)&3)*4 + ((y+2)&3) of LAT is 1. GameConstants.RESOURCE_PATTERN (28873275)
@@ -107,115 +139,148 @@ public class Mem {
         return tile[y * G.W + x] & 7;
     }
 
-    static int markAt(int x, int y) {
-        return (tile[y * G.W + x] >> 3) & 3;
-    }
-
     static void setCode(MapLocation l, int c) {
-        int i = l.y * G.W + l.x;
-        int old = tile[i];
-        tile[i] = (char) ((old & ~7) | c);
-        bbSet(l.x, l.y, old, tile[i]);
+        setCode(l.x, l.y, c);
     }
 
-    /** read every tile within r2 of me (whole vision when r2 < 0); note ruins, symmetry, nearest enemy paint and
-     *  empty tile. A small scan keeps last turn's nearest tiles if memory says they are still empty / enemy. */
+    static void setCode(int x, int y, int c) {
+        int i = y * G.W + x, old = tile[i];
+        tile[i] = (char) ((c == ALLY_S ? old & ~7 : old & ~15) | c);
+        bbSet(x, y, old, c);
+    }
+
+    static final int[] CO = {EMPTY, ALLY_P, ALLY_S, ENEMY, ENEMY};   // by PaintType.ordinal()
+    static final int[] HW20 = {2, 3, 4, 4, 4, 4, 4, 3, 2}, HW8 = {2, 2, 2, 2, 2};   // half-widths of the discs r2 20 and 8
     static int scanRound = -1, scanR2;
 
+    /** read every tile in sight (r2 < 0) or within r2 8; note ruins, symmetry, our patterns' centres.
+     *  lc25: the engine lists the tiles column by column (x, then y, both rising), so a tile's place follows from its
+     *  index, and a tile that has not changed costs about 32 bytecodes (before: 85-90 for each of the 69: 6200 of a
+     *  soldier's 17500, so every other turn read r2 8 only). Our marks are read on our secondary paint only: they stand on
+     *  the centres of resource patterns. */
     static void scan(int r2) throws GameActionException {
         scanRound = G.round;
-        scanR2 = r2 < 0 ? GameConstants.VISION_RADIUS_SQUARED : r2;
-        MapLocation oldE = nearestEnemyPaint, oldM = nearestEmpty;
-        MapInfo[] infos = r2 < 0 ? G.rc.senseNearbyMapInfos() : G.rc.senseNearbyMapInfos(r2);
-        near = infos;
-        int w = G.W;
+        boolean all = r2 < 0;
+        scanR2 = all ? 20 : 8;
+        MapInfo[] in = all ? G.rc.senseNearbyMapInfos() : G.rc.senseNearbyMapInfos(8);
+        int w = G.W, hh = G.H, hx = G.here.x, hy = G.here.y, R = all ? 4 : 2, k = in.length;
+        int[] co = CO, hw = all ? HW20 : HW8;
         char[] t = tile;
-        MapLocation h = G.here;
-        int ne = 0, nm = 0, bestE = 9999, bestM = 9999;
-        MapLocation e = null, m = null;
-        boolean first = G.round == G.spawnRound;
+        PaintType sec = PaintType.ALLY_SECONDARY;
         boolean fresh = G.round <= G.spawnRound + 1;   // lc25eh health: no symmetry checks on the first two turns
-        // lc25da: soldiers look for our pattern centres every fourth turn, and every turn while on a pattern job
-        // (about 4 bytecodes a tile of our paint)
-        boolean doC = !first && G.type == UnitType.SOLDIER && (Jobs.job == Plan.SRP || ((G.round + G.id) & 3) == 0);
-        long[] bc = bbC;
-        for (int k = infos.length; --k >= 0; ) {
-            MapInfo mi = infos[k];
-            MapLocation l = mi.getMapLocation();
-            int i = l.y * w + l.x;
-            int old = t[i];
-            int oc = old & 7;
-            if (oc == WALL || oc == RUIN) continue;
-            int c;
-            if (oc == UNK && mi.isWall()) c = WALL;
-            else if (oc == UNK && mi.hasRuin()) c = RUIN;
-            else {
-                PaintType p = mi.getPaint();
-                if (p == PaintType.EMPTY) c = EMPTY;
-                else if (p == PaintType.ALLY_PRIMARY) c = ALLY_P;
-                else if (p == PaintType.ALLY_SECONDARY) c = ALLY_S;
-                else c = ENEMY;
-            }
-            if (doC && (c == ALLY_P || c == ALLY_S) && mi.isResourcePatternCenter()) bc[l.y] |= 1L << l.x;
-            PaintType mk = mi.getMark();
-            int mb = mk == PaintType.EMPTY ? 0 : (mk == PaintType.ALLY_SECONDARY ? 16 : 8);
-            int nv = (old & ~31) | c | mb;
-            if (nv != old) {
-                t[i] = (char) nv;
-                if (((nv ^ old) & 24) != 0) {
-                    long bit = 1L << l.x;
-                    int y = l.y;
-                    if (mb == 16) { bbMS[y] |= bit; bbMP[y] &= ~bit; }
-                    else if (mb == 8) { bbMP[y] |= bit; bbMS[y] &= ~bit; }
-                    else { bbMS[y] &= ~bit; bbMP[y] &= ~bit; }
+        int x0 = hx < R ? 0 : hx - R;
+        for (int x = hx + R < w ? hx + R : w - 1; x >= x0; x--) {
+            int q = hw[x - hx + R], y = hy + q, y0 = hy - q;
+            if (y >= hh) y = hh - 1;
+            if (y0 < 0) y0 = 0;
+            for (int i = y * w + x; y >= y0; y--, i -= w) {
+                int c = co[in[--k].getPaint().ordinal()], old = t[i];
+                if ((old & 7) == c) {
+                    if (c != ALLY_S) continue;
+                    if (in[k].getMark() == sec) centre(x, y, i, in[k].isResourcePatternCenter());
+                    else if ((old & 8) != 0) { t[i] = (char) (old & ~8); bbK[y] &= ~(1L << x); bbC[y] &= ~(1L << x); }
+                    continue;
                 }
-                if (oc == UNK) {
-                    // v1.13c: unknown before: its bbBad bit is set (init), the others clear; inline (the call cost ~55 a
-                    // tile, and a new unit sees 60-70 unknown tiles, most of them our paint)
-                    long bit = 1L << l.x;
-                    int y = l.y;
-                    if (c == EMPTY) bbBad[y] &= ~bit;
-                    else if (c == ALLY_P) { bbP[y] |= bit; bbBad[y] &= ~bit; }
-                    else if (c == ALLY_S) { bbS[y] |= bit; bbBad[y] &= ~bit; }
-                    else if (c == ENEMY) bbE[y] |= bit;
-                    else {   // wall or ruin
+                int oc = old & 7;
+                if (oc == WALL || oc == RUIN) continue;
+                if (oc != UNK) {
+                    t[i] = (char) ((old & ~15) | c);
+                    bbSet(x, y, old, c);
+                } else {
+                    long bit = 1L << x;
+                    MapInfo mi = in[k];
+                    if (mi.isWall()) {
+                        c = WALL;
                         bbWall[y] |= bit;
                         wallVer++;
-                    }
-                } else if (oc != c) bbSet(l.x, l.y, old, nv);
-            }
-            if (oc == UNK) {
-                if (c != RUIN && (old >> 5) != 0) blockedUntil[(old >> 5) - 1] = Integer.MAX_VALUE;   // v1.12: a mirror that is no ruin
-                if (!fresh) newTile(l, c);
-                else if (c == RUIN) slotOf(l);
-            }
-            if (c == ENEMY) {
-                ne++;
-                int d = h.distanceSquaredTo(l);
-                // lc25ca: not one in a known enemy tower's range (the pathing stops at its edge)
-                if (d < bestE && (net == 0 || !Nav.inTowerRange(l))) { bestE = d; e = l; }
-            } else if (c == EMPTY) {
-                nm++;
-                int d = h.distanceSquaredTo(l);
-                if (d < bestM && d > 0 && (net == 0 || !Nav.inTowerRange(l))) { bestM = d; m = l; }
+                    } else if (mi.hasRuin()) {
+                        c = RUIN;
+                        bbWall[y] |= bit;
+                        bbR[y] |= bit;
+                        wallVer++;
+                    } else if (c == EMPTY) bbBad[y] &= ~bit;
+                    else if (c == ALLY_P) { bbP[y] |= bit; bbBad[y] &= ~bit; }
+                    else if (c == ALLY_S) { bbS[y] |= bit; bbBad[y] &= ~bit; }
+                    else bbE[y] |= bit;
+                    t[i] = (char) (old | c);
+                    if (c != RUIN && (old >> 5) != 0) blockedUntil[(old >> 5) - 1] = Integer.MAX_VALUE;   // v1.12: a mirror that is no ruin
+                    if (!fresh) newTile(x, y, c);
+                    else if (c == RUIN) slotOf(new MapLocation(x, y));
+                }
+                if (c == ALLY_S && in[k].getMark() == sec) centre(x, y, i, in[k].isResourcePatternCenter());
             }
         }
-        if (r2 >= 0) {
-            if (e == null && oldE != null && code(oldE.x, oldE.y) == ENEMY && h.distanceSquaredTo(oldE) <= 20) e = oldE;
-            if (m == null && oldM != null && code(oldM.x, oldM.y) == EMPTY && h.distanceSquaredTo(oldM) <= 20) m = oldM;
+        nearest();
+    }
+
+    static void centre(int x, int y, int i, boolean active) {
+        tile[i] |= 8;
+        long bit = 1L << x;
+        bbK[y] |= bit;
+        if (active) bbC[y] |= bit;
+        else bbC[y] &= ~bit;
+    }
+
+    static int nearX, nearY;   // where nearest() was last asked from
+    static final int[] VIS = {124, 254, 511, 511, 511, 511, 511, 254, 124};   // rows -4 .. 4 of the disc r2 20, bit dx + 4
+
+    /** the nearest enemy paint and empty tile (not my own) within r2 20 by memory, none in a known enemy tower's range (the
+     *  pathing stops at its edge), and how many of each there are; from the bit rows, about 500 bytecodes */
+    static void nearest() {
+        int hx = G.here.x, hy = G.here.y, sh = hx - 4, ne = 0, nm = 0, be = 99, bm = 99, ex = 0, ey = 0, mx = 0, my = 0;
+        nearX = hx;
+        nearY = hy;
+        long[] bE = bbE, bB = bbBad, bP = bbP, bS = bbS;
+        long full = G.W >= 64 ? -1L : (1L << G.W) - 1;
+        for (int y = hy > 4 ? hy - 4 : 0, y1 = hy + 4 < G.H ? hy + 4 : G.H - 1; y <= y1; y++) {
+            long re = bE[y], rm = ~(bB[y] | bP[y] | bS[y]) & full;
+            int v = VIS[y - hy + 4], e, m, d2 = (y - hy) * (y - hy);
+            if (sh >= 0) { e = (int) (re >>> sh) & v; m = (int) (rm >>> sh) & v; }
+            else { e = (int) (re << -sh) & v; m = (int) (rm << -sh) & v; }
+            if ((e | m) == 0) continue;
+            ne += Integer.bitCount(e);
+            nm += Integer.bitCount(m);
+            if (d2 == 0) m &= ~16;
+            if (net > 0) { int g = ~towerRow(y, sh); e &= g; m &= g; }
+            if (e != 0) {
+                int a = Integer.numberOfTrailingZeros(e >>> 4), l = Integer.numberOfLeadingZeros(e & 15) - 27;   // steps right, left
+                if ((e & 15) == 0 || a < l) l = -a;
+                a = l * l + d2;
+                if (a < be) { be = a; ex = hx - l; ey = y; }
+            }
+            if (m != 0) {
+                int a = Integer.numberOfTrailingZeros(m >>> 4), l = Integer.numberOfLeadingZeros(m & 15) - 27;
+                if ((m & 15) == 0 || a < l) l = -a;
+                a = l * l + d2;
+                if (a < bm) { bm = a; mx = hx - l; my = y; }
+            }
         }
         nEnemyPaint = ne;
         nEmptyNear = nm;
-        nearestEnemyPaint = e;
-        nearestEmpty = m;
+        nearestEnemyPaint = be < 99 ? new MapLocation(ex, ey) : null;
+        nearestEmpty = bm < 99 ? new MapLocation(mx, my) : null;
+    }
+
+    /** the tiles sh .. sh + 8 of row y in a known enemy tower's range */
+    static int towerRow(int y, int sh) {
+        int g = 0;
+        for (int k = net; --k >= 0; ) {
+            int dy = y - et[k].y, r = etr[k] - dy * dy;
+            if (r < 0) continue;
+            int q = r >= 16 ? 4 : (r >= 9 ? 3 : (r >= 4 ? 2 : (r >= 1 ? 1 : 0))), lo = et[k].x - q - sh, hi = lo + 2 * q;
+            if (lo < 0) lo = 0;
+            if (hi > 8) hi = 8;
+            if (lo <= hi) g |= (2 << hi) - (1 << lo);
+        }
+        return g;
     }
 
     /** a tile seen for the first time: rule out symmetries it contradicts (walls and ruins only) */
-    static void newTile(MapLocation l, int c) {
-        if (c == RUIN) slotOf(l);
+    static void newTile(int x, int y, int c) {
+        if (c == RUIN) slotOf(new MapLocation(x, y));
         if (sym == 1 || sym == 2 || sym == 4) return;
         int s = c == WALL ? 1 : (c == RUIN ? 2 : 0);
-        int w = G.W, hh = G.H, x = l.x, y = l.y;
+        int w = G.W, hh = G.H;
         if ((sym & 1) != 0) {
             int o = tile[(hh - 1 - y) * w + (w - 1 - x)] & 7;
             if (o != UNK && (o == WALL ? 1 : (o == RUIN ? 2 : 0)) != s) sym &= ~1;
@@ -258,7 +323,8 @@ public class Mem {
         if (s < 0 || rnd < info[s]) return;
         int d = ow != 0 ? 0 : dirty[s];
         if (owner[s] != ow || ttype[s] != tt || dirty[s] != d || info[s] == 0) changed[s] = rnd;
-        if (owner[s] != ow) towerVer++;
+        if (owner[s] != ow) { towerVer++; stN[s] = 0; }
+        if (ow != 0) clEnd[s] = 0;
         owner[s] = ow;
         ttype[s] = tt;
         tpaint[s] = paint;
@@ -274,46 +340,6 @@ public class Mem {
         dirty[s] = d;
         changed[s] = rnd;
         if (rnd > info[s]) info[s] = rnd;
-    }
-
-    /** v1.12 towers: enemy-painted tiles in the 5x5 around a ruin among the tiles read this turn; -1 when none but
-     *  some tile was not read this turn (older memory may be stale both ways, so it neither sets nor clears) */
-    static int enemyIn5(MapLocation c) {
-        if (scanRound != G.round) return -1;
-        int w = G.W, e = 0, u = 0, o = 0, hx = G.here.x, hy = G.here.y, r2 = scanR2;
-        char[] t = tile;
-        for (int dx = -2; dx <= 2; dx++) {
-            int x = c.x + dx;
-            if (x < 0 || x >= w) continue;
-            for (int dy = -2; dy <= 2; dy++) {
-                int y = c.y + dy;
-                if (y < 0 || y >= G.H) continue;
-                if ((x - hx) * (x - hx) + (y - hy) * (y - hy) > r2) { u++; continue; }
-                int code = t[y * w + x] & 7;
-                if (code == ENEMY) e++;
-                else if (code == UNK) u++;
-                else if (code >= ALLY_P && code != ENEMY) o++;
-            }
-        }
-        ours5 = o;
-        return e > 0 ? e : (u > 0 ? -1 : 0);
-    }
-    static int ours5;   // lc25dp: our tiles among those the last enemyIn5 read
-
-    /** lc25do contest: empty tiles in the 5x5 around ruin c as I remember them */
-    static int emptyIn5(MapLocation c) {
-        int w = G.W, n = 0;
-        char[] t = tile;
-        int x0 = c.x - 2, x1 = c.x + 2, y0 = c.y - 2, y1 = c.y + 2;
-        if (x0 < 0) x0 = 0;
-        if (y0 < 0) y0 = 0;
-        if (x1 >= w) x1 = w - 1;
-        if (y1 >= G.H) y1 = G.H - 1;
-        for (int y = y0; y <= y1; y++) {
-            int b = y * w;
-            for (int x = x0; x <= x1; x++) if ((t[b + x] & 7) == EMPTY) n++;
-        }
-        return n;
     }
 
     /** robots in vision; towers and empty ruins update the ruin table */
@@ -356,32 +382,37 @@ public class Mem {
         MapLocation[] rs = G.rc.senseNearbyRuins(-1);
         MapLocation fr = null;
         int bestR = 9999;
+        boolean read = scanRound == rnd;
+        nFr = 0;
         for (int k = rs.length; --k >= 0; ) {
             MapLocation l = rs[k];
-            boolean occupied = false;
-            for (int j = all.length; --j >= 0; ) {
-                if (all[j].location.equals(l)) { occupied = true; break; }
+            if (G.rc.canSenseRobotAtLocation(l)) continue;   // a tower (only towers stand on ruins)
+            int s = slotOf(l);
+            if (s < 0 || !Pat.inside(l)) continue;
+            // v1.12 towers: what I know of its 5x5 says whether it is still dirty (the flag used to clear only when
+            // a mopper finished there, and nobody else went back to look)
+            // lc25dd: the round is refreshed only when the dirty flag was judged this turn (all 25 tiles read), or
+            // the ruin was a tower or unknown before. Refreshing it on every sight made a mopper's newer "clean"
+            // report look older than the soldier's stale flag, which then went on to the towers with a fresh round
+            // (defensetower (17,46): clean from r23, no soldier took it before r211)
+            // lc25: by windows of the bit rows (Pat), about 450 bytecodes a ruin in place of 750
+            int x = l.x - 2, y = l.y, sw = Pat.win(bbS, x, y), pw = Pat.win(bbP, x, y), e = -1, o = 0;
+            if (read) {
+                int rd = Pat.RING & (scanR2 == 20 ? Pat.disc(HW20, 4, l.x - h.x, y - h.y) : Pat.disc(HW8, 2, l.x - h.x, y - h.y));
+                e = Integer.bitCount(Pat.win(bbE, x, y) & rd);   // enemy tiles read this turn
+                o = Integer.bitCount((sw | pw) & rd);
+                if (e == 0 && rd != Pat.RING) e = -1;            // none, but some tile was not read
             }
-            if (G.type.isTowerType() && l.equals(h)) occupied = true;
-            if (!occupied) {
-                int s = slotOf(l);
-                // v1.12 towers: what I know of its 5x5 says whether it is still dirty (the flag used to clear only when
-                // a mopper finished there, and nobody else went back to look)
-                // lc25dd: the round is refreshed only when the dirty flag was judged this turn (all 25 tiles read), or
-                // the ruin was a tower or unknown before. Refreshing it on every sight made a mopper's newer "clean"
-                // report look older than the soldier's stale flag, which then went on to the towers with a fresh round
-                // (defensetower (17,46): clean from r23, no soldier took it before r211)
-                if (s >= 0) {
-                    int e = enemyIn5(l);
-                    // lc25dp: a free ruin's type field says whether the enemy has more of its 5x5 than we have (its
-                    // site); it travels with the ruin messages (the field is unused for free ruins)
-                    if (e >= 0 || owner[s] != 0 || info[s] <= 1) setRuin(s, 0, e > ours5 ? 1 : 0, 0, rnd);
-                    if (e > 0) setDirty(s, 1, rnd);
-                    else if (e == 0) setDirty(s, 0, rnd);
-                }
-                int d = h.distanceSquaredTo(l);
-                if (s >= 0 && blockedUntil[s] <= rnd && dirty[s] == 0 && d < bestR) { bestR = d; fr = l; }
-            }
+            // lc25dp: a free ruin's type field says whether the enemy has more of its 5x5 than we have (its
+            // site); it travels with the ruin messages (the field is unused for free ruins)
+            if (e >= 0 || owner[s] != 0 || info[s] <= 1) setRuin(s, 0, e > o ? 1 : 0, 0, rnd);
+            if (e > 0) setDirty(s, 1, rnd);
+            else if (e == 0) setDirty(s, 0, rnd);
+            stN[s] = Integer.bitCount(sw | pw);
+            stT[s] = Pat.read(sw, pw, -1);
+            if (nFr < 16) frS[nFr++] = s;
+            int d = h.distanceSquaredTo(l);
+            if (blockedUntil[s] <= rnd && dirty[s] == 0 && d < bestR) { bestR = d; fr = l; }
         }
         nearestFreeRuin = fr;
         if (G.type.isTowerType()) setRuin(slotOf(h), 1, typeCode(G.type), G.rc.getPaint(), rnd);
@@ -498,7 +529,7 @@ public class Mem {
                 if (d <= 8 && n < 8) { et[n] = l; etr[n] = ttype[s] == 2 ? 16 : 9; n++; }
                 if (d < be) { be = d; e = l; }
             } else {
-                if (d < bf && blockedUntil[s] <= rnd && dirty[s] == 0) { bf = d; f = l; }
+                if (d < bf && blockedUntil[s] <= rnd && dirty[s] == 0 && (clEnd[s] <= rnd || !claimed(s, l, d))) { bf = d; f = l; }
                 if (dirty[s] != 0 && (skipClean == null || skipClean[s] <= rnd)) {
                     int dd = d;
                     if (skipClean != null && Plan.theirHalf(l)) {
@@ -537,6 +568,8 @@ public class Mem {
         // units see cells piecemeal, so towers knew 11 of the 34 cells the team had seen by round 100 on headphones)
         if ((t[((y0 + y1) >> 1) * w0 + ((x0 + x1) >> 1)] & 7) == UNK) return;
         cellSeen[w] |= b;
+        cellMine[w] |= b;
+        cellAt[w] = G.round;
     }
 
     static MapLocation cellCenter(int c) {
@@ -546,63 +579,6 @@ public class Mem {
 
     static boolean cellIsSeen(int c) {
         return (cellSeen[c / 24] & (1 << (c % 24))) != 0;
-    }
-
-    /** v1.13 expansion: the cell to look at next: of 20 random cells within 4 cells (20 steps) of mine, the nearest
-     *  that no unit of ours has seen (Chebyshev steps to its center plus offHeading; cells nearer the
-     *  enemy's mirror of home than my home cost 10 more); 12 random cells anywhere if none is near. ownHalf: only cells
-     *  on my side. Kept 10 rounds while unseen; given up after SCOUT_MAX rounds. (A full sweep over the unseen cells
-     *  cost up to 4000 bytecodes and sent 13.5% of the opening turns over the limit.) */
-    static int scoutNone = -100;   // round of the last search that found no cell on my side
-
-    static MapLocation scoutCell(boolean ownHalf) {
-        int rnd = G.round;
-        if (ownHalf && rnd - scoutNone < 10 && (scoutC < 0 || !mineSide(cellCenter(scoutC)))) return null;
-        if (scoutC >= 0 && !cellIsSeen(scoutC)) {
-            if (rnd - scoutSince > Plan.SCOUT_MAX) {
-                if (cellSkip == null) cellSkip = new int[NC];
-                cellSkip[scoutC] = rnd + Plan.SCOUT_SKIP;
-                scoutC = -1;
-            } else if (rnd - scoutPicked < 10 || Clock.getBytecodesLeft() < 6000) {
-                MapLocation m = cellCenter(scoutC);
-                return (!ownHalf || mineSide(m)) ? m : null;
-            }
-        }
-        if (Clock.getBytecodesLeft() < 6000) return null;
-        MapLocation h = G.here, home = G.home != null ? G.home : h, mh = mirror(home);
-        int hx = h.x, hy = h.y, ax = home.x, ay = home.y, bx = mh.x, by = mh.y, id = G.id;
-        int best = 1 << 30, bc = -1, cw = CW, ch = CH, gw = G.W, gh = G.H, ccx = hx / 5, ccy = hy / 5, bpen = 0, bdx = 0, bdy = 0;
-        int[] skip = cellSkip, seen = cellSeen;
-        for (int k = 32; --k >= 0; ) {
-            int cx, cy;
-            if (k >= 12) { cx = ccx + G.rand(9) - 4; cy = ccy + G.rand(9) - 4; }
-            else {
-                if (bc >= 0) break;
-                cx = G.rand(cw); cy = G.rand(ch);
-            }
-            if (cx < 0 || cy < 0 || cx >= cw || cy >= ch) continue;
-            int c = cy * cw + cx;
-            if ((seen[c / 24] & (1 << (c % 24))) != 0 || (skip != null && skip[c] > rnd)) continue;
-            int x0 = cx * 5, y0 = cy * 5;
-            int x = (x0 + Math.min(x0 + 4, gw - 1)) >> 1, y = (y0 + Math.min(y0 + 4, gh - 1)) >> 1;
-            int dx = x - hx, dy = y - hy;
-            if (dx < 0) dx = -dx;
-            if (dy < 0) dy = -dy;
-            int d = dx > dy ? dx : dy;
-            if ((x - ax) * (x - ax) + (y - ay) * (y - ay) > (x - bx) * (x - bx) + (y - by) * (y - by)) {
-                if (ownHalf) continue;
-                d += 10;
-            }
-            int pen = offHeading(x - hx, y - hy);
-            d += pen;
-            if (d < best) { best = d; bc = c; bpen = pen; bdx = x - hx; bdy = y - hy; }
-        }
-        if (bc >= 0) turnIfNeeded(bpen, bdx, bdy);
-        if (bc < 0 && ownHalf) scoutNone = rnd;
-        if (bc != scoutC) scoutSince = rnd;
-        scoutC = bc;
-        scoutPicked = rnd;
-        return bc < 0 ? null : cellCenter(bc);
     }
 
     /** v1.13 expansion: the heading (CDX/CDY index) this unit explores along. The champion's first four soldiers were
@@ -657,24 +633,19 @@ public class Mem {
         return m.distanceSquaredTo(home) <= m.distanceSquaredTo(mh);
     }
 
-    /** lc25db: our free ruins already marked, by type. A soldier marks a ruin when it starts on it, often 40-80 rounds
-     *  before the tower stands (lc25da: towers 6-8 were marked with 2-5 towers standing, so the type rule saw a low
-     *  count and gave money towers). The mark 1 left of the ruin is secondary only for a defense tower, the one 2 left
-     *  and 2 up only for a paint tower (GameConstants tower patterns). */
+    /** lc25db: our free ruins already started, by type. A soldier starts on a ruin often 40-80 rounds before the tower
+     *  stands (lc25da: towers 6-8 were marked with 2-5 towers standing, so the type rule saw a low count and gave money
+     *  towers). lc25: by our paint on the 5x5 as last seen (STARTED tiles or more), not by marks. */
     static int plM, plP, plD;
+    static final int STARTED = 3;
 
     static void countPlanned(MapLocation except) {
-        int m = 0, p = 0, d = 0, w = G.W, h2 = G.H - 2;
-        char[] t = tile;
+        int m = 0, p = 0, d = 0;
         for (int s = nRuin; --s >= 0; ) {
-            if (owner[s] != 0) continue;
-            MapLocation r = ruin[s];
-            int x = r.x, y = r.y;
-            if (x < 2 || y < 2 || x >= w - 2 || y >= h2 || r.equals(except)) continue;
-            int mk = (t[y * w + x - 1] >> 3) & 3;
-            if (mk == 0) continue;
-            if (mk == 2) d++;
-            else if (((t[(y - 2) * w + x - 2] >> 3) & 3) == 2) p++;
+            if (stN[s] < STARTED || owner[s] != 0 || ruin[s].equals(except)) continue;
+            int t = stT[s];
+            if (t == 2) d++;
+            else if (t == 0) p++;
             else m++;
         }
         plM = m; plP = p; plD = d;
