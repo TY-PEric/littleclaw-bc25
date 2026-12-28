@@ -68,12 +68,32 @@ public class Jobs {
             set(Plan.EXPLORE, null, "no way");
             tgt = null;
         }
-        if (job != Plan.REFILL && paint < Plan.refillLo(ty) && !(ty == UnitType.SOLDIER && (job == Plan.TOWER || job == Plan.SRP)
+        if (tgt != null && (job == Plan.CLEAN || job == Plan.REPAINT || job == Plan.MOP)) {
+            int d = G.cheb(G.here, tgt);
+            if (!tgt.equals(rgT)) { rgT = tgt; rgBest = d; rgR = G.round; }
+            else if (d < rgBest) { rgBest = d; rgR = G.round; }
+            else if (d > 4 && G.round - rgR > Plan.REACH_STALL + d / 2) {
+                addNoWay(tgt);
+                G.trig[8]++;
+                set(Plan.EXPLORE, null, "no step nearer");
+                tgt = null;
+                rgT = null;
+            }
+        } else rgT = null;   // a refill trip or another job in between starts the count again
+        int lo = Plan.refillLo(ty);
+        // lc25eh health: a mopper loses 2 paint a turn off our paint (4 on the enemy's): 2 a step to the nearest paint
+        // tower more to spare
+        if (ty == UnitType.MOPPER && job != Plan.REFILL && paint < lo + 40) {
+            MapLocation pt = Mem.nearestPaintTower();
+            if (pt != null) lo += 2 * Math.min(20, G.cheb(G.here, pt));
+        }
+        if (job != Plan.REFILL && paint < lo && !(ty == UnitType.SOLDIER && (job == Plan.TOWER || job == Plan.SRP)
                 && paint > 0 && Soldier.canFinish(job, tgt, paint))) {
             MapLocation t = Mem.towerFor(Plan.towerMinPaint(ty), ty.paintCapacity - paint);
             String why = "paint " + paint;
             // lc25dq: too little paint to work and no tower known to hold any: wait at the nearest paint tower
-            if (t == null && paint < Plan.actMin(ty)) { t = Mem.nearestPaintTower(); why = "wait for paint " + paint; }
+            // lc25eh health: a mopper too (it works at 0 paint until it starves)
+            if (t == null && (paint < Plan.actMin(ty) || ty == UnitType.MOPPER)) { t = Mem.nearestPaintTower(); why = "wait for paint " + paint; }
             if (t != null) {
                 if (locked(job) && job != Plan.ATTACK) { resumeJob = job; resumeT = tgt; }
                 set(Plan.REFILL, t, why);
@@ -118,7 +138,7 @@ public class Jobs {
                     MapLocation t = Mem.towerFor(30, ty.paintCapacity - paint);
                     // lc25dq: with too little paint to work, going back to work only stands at a job it cannot do:
                     // wait (off the tower, Unit.refill) at the nearest paint tower, which fills by itself
-                    if (t == null && paint < Plan.actMin(ty)) {
+                    if (t == null && (paint < Plan.actMin(ty) || ty == UnitType.MOPPER)) {
                         MapLocation pt = Mem.nearestPaintTower();
                         if (pt != null) {
                             if (s >= 0 && Mem.ttype[s] == 0 && Mem.owner[s] == 1) pt = tgt;
@@ -272,7 +292,7 @@ public class Jobs {
         MapLocation h = G.here, best = null;
         RobotInfo[] rs = Mem.robots;
         int rnd = G.round, bd = Plan.SPREAD_R + 1, w = G.W;
-        int[] t = Mem.tile;
+        char[] t = Mem.tile;
         // lc25dd: after the opening window only a soldier at the ruin (within 2) has it. In rounds 61-150 a third of the
         // idle turns that had a free ruin in reach left it to a nearer teammate who was refilling, exploring, painting
         // empty tiles or on another tower (lc25dc against the champion, 146 of 451)
@@ -328,6 +348,8 @@ public class Jobs {
 
     // ---------------- exploring: nearest unseen point of a 5-tile grid ----------------
     static MapLocation exT;
+    static MapLocation rgT;   // lc25eh health: the target of the reach guard, the nearest we got (cheb) and when
+    static int rgBest, rgR;
     static int exSince;
 
     static MapLocation exploreTarget() {

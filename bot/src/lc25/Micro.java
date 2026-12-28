@@ -119,7 +119,7 @@ public class Micro {
      *  loop); lc25f spent about 9,800 bytecodes here and overran on big maps. */
     static void splasherCleanRuin(MapLocation ru) throws GameActionException {
         int w = G.W, hh = G.H;
-        int[] t = Mem.tile;
+        char[] t = Mem.tile;
         int ne = 0, unknown = 0;
         int hx = G.here.x, hy = G.here.y;
         int nx = 0, ny = 0, nd = 1 << 30;
@@ -244,7 +244,7 @@ public class Micro {
 
     /** lc25cb: splash()'s score of a center from memory (no enemy tower bonus: goals stay out of tower range) */
     static int exactScore(int x, int y) {
-        int[] t = Mem.tile;
+        char[] t = Mem.tile;
         int W = G.W, H = G.H, s = 0;
         for (int k = 13; --k >= 0; ) {
             int px = x + SDX[k], py = y + SDY[k];
@@ -267,7 +267,7 @@ public class Micro {
         if (!G.rc.isActionReady() || G.rc.getPaint() < 50) return false;
         MapLocation h = G.here;
         int w = G.W, hh = G.H;
-        int[] t = Mem.tile;
+        char[] t = Mem.tile;
         int[] vn = vNear, vf = vFar;
         for (int gx = 0; gx < 9; gx++) {
             int x = h.x + gx - 4;
@@ -410,7 +410,7 @@ public class Micro {
         boolean lean = G.type == UnitType.SOLDIER && Plan.lean();   // v1.10 opening: pattern tiles only
         MapLocation h = G.here;
         int w = G.W;
-        int[] t = Mem.tile;
+        char[] t = Mem.tile;
         MapLocation best = null;
         boolean bestSec = false;
         int bs = 1 << 30;

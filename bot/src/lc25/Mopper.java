@@ -8,6 +8,8 @@ public class Mopper {
         Unit.start("MOP");
         Jobs.pick();
         G.prof();
+        // lc25eh health: as soldiers, a first turn short of bytecodes ends here (the rest ran a round late on old sensing)
+        if (G.round == G.spawnRound && Clock.getBytecodesLeft() < 4000) { G.why("wait", null, "spawn turn short of bytecodes"); return; }
         MapLocation t = Jobs.tgt;
         MapLocation focus = Jobs.job == Plan.CLEAN ? t : null;
         boolean acted = Micro.mop(focus);
@@ -44,7 +46,7 @@ public class Mopper {
     static void cleanRuin(MapLocation ru) throws GameActionException {
         work = null;
         int w = G.W;
-        int[] t = Mem.tile;
+        char[] t = Mem.tile;
         MapLocation h = G.here, best = null;
         int bd = 1 << 30, unknown = 0;
         for (int dx = -2; dx <= 2; dx++) {

@@ -11,7 +11,7 @@ public class Unit {
         // Spawn turn: Mem.init already spent about W*H bytecodes, so big maps take the small scan and read all next turn.
         // Splashers read everything only on turns they can splash (the splash scores tiles up to r2 16).
         boolean full;
-        if (G.round == G.spawnRound) full = G.W * G.H <= 1600;
+        if (G.round == G.spawnRound) full = false;   // lc25eh health: every map (small maps ran over on the spawn turn)
         else if (G.round == G.spawnRound + 1) full = true;
         else if (G.type == UnitType.SPLASHER) full = G.rc.isActionReady() && G.rc.getPaint() >= 50;
         else full = ((G.round + G.id) & 1) == 0 || Jobs.job == Plan.TOWER || Jobs.job == Plan.SRP || Jobs.job == Plan.CLEAN;
@@ -131,7 +131,7 @@ public class Unit {
         }
     }
 
-    /** lc25: on a refill trip, a tower of ours next to me that holds 30+ (or what I still want) gives it now, whichever
+    /** lc25dx: on a refill trip, a tower of ours next to me that holds 30+ (or what I still want) gives it now, whichever
      *  tower the trip is for; one in sight that holds the tower-min for my type and is nearer than the target becomes the
      *  target. lc25dv: of the moppers that starved, 44% had such a tower in sight in their last 15 turns with paint and
      *  16% stood next to one holding 30+ (the trip was for another tower); at 0, the tower within 4 tiles held 98 on

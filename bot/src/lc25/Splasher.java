@@ -8,6 +8,8 @@ public class Splasher {
         Unit.start("SPL");
         Jobs.pick();
         G.prof();
+        // lc25eh health: as soldiers, a first turn short of bytecodes ends here (the rest ran a round late on old sensing)
+        if (G.round == G.spawnRound && Clock.getBytecodesLeft() < 4000) { G.why("wait", null, "spawn turn short of bytecodes"); return; }
         MapLocation t = Jobs.tgt;
         switch (Jobs.job) {
             case Plan.REFILL:

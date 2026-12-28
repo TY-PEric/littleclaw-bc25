@@ -16,7 +16,7 @@ public class G {
     static UnitType type;
     static MapLocation home;          // ally tower nearest to where I was born
     static int exceptions;
-    static int[] trig = new int[8];   // trigger counters for new code paths (shown in WHY when DEV)
+    static int[] trig = new int[9];   // trigger counters for new code paths (shown in WHY when DEV)
     static String lastErr = "";
     static int seed;
     static final Direction[] DIRS = {Direction.NORTH, Direction.NORTHEAST, Direction.EAST, Direction.SOUTHEAST,
@@ -82,8 +82,8 @@ public class G {
         }
         nbc = 0;
         if (exceptions > 0) s += "|EX" + exceptions + " " + lastErr;
-        if (DEV && (trig[0] | trig[1] | trig[2] | trig[3] | trig[4] | trig[5] | trig[6] | trig[7]) != 0)
-            s += "|TR " + trig[0] + " " + trig[1] + " " + trig[2] + " " + trig[3] + " " + trig[4] + " " + trig[5] + " " + trig[6] + " " + trig[7];
+        if (DEV && (trig[0] | trig[1] | trig[2] | trig[3] | trig[4] | trig[5] | trig[6] | trig[7] | trig[8]) != 0)
+            s += "|TR " + trig[0] + " " + trig[1] + " " + trig[2] + " " + trig[3] + " " + trig[4] + " " + trig[5] + " " + trig[6] + " " + trig[7] + " " + trig[8];
         rc.setIndicatorString(s);
     }
 

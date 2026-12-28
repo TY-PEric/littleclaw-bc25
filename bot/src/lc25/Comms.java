@@ -42,7 +42,7 @@ public class Comms {
             int i = y * G.W + x;
             if ((Mem.tile[i] & 7) == Mem.UNK && ((v >>> 5) & 2047) > 1) {
                 int old = Mem.tile[i];
-                Mem.tile[i] = (old & ~7) | Mem.RUIN;
+                Mem.tile[i] = (char) ((old & ~7) | Mem.RUIN);
                 Mem.bbSet(x, y, old, Mem.tile[i]);
                 Mem.newTile(Mem.ruin[s], Mem.RUIN);
             }

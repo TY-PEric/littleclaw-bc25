@@ -7,7 +7,7 @@ import battlecode.common.*;
  *  tile[y*W+x] packs: bits 0-2 code, bits 3-4 our mark (1 primary, 2 secondary), bits 5+ ruin slot + 1. */
 public class Mem {
     static final int UNK = 0, WALL = 1, RUIN = 2, EMPTY = 3, ALLY_P = 4, ENEMY = 5, ALLY_S = 6;
-    static int[] tile;
+    static char[] tile;   // lc25eh health: char[] (values < 65536: code, mark, ruin slot << 5)
 
     static final int MAXR = 120;
     static MapLocation[] ruin = new MapLocation[MAXR];
@@ -81,7 +81,9 @@ public class Mem {
     static int scoutC = -1, scoutSince, scoutPicked;
 
     static void init() throws GameActionException {
-        tile = new int[G.W * G.H];
+        // lc25eh health: new int[W*H] cost W*H bytecodes (3600 on a 60x60 map); String.repeat and toCharArray are
+        // java.lang calls the engine does not instrument (one bytecode each)
+        tile = "\0".repeat(G.W * G.H).toCharArray();
         int hh = G.H;
         long all = G.W >= 64 ? -1L : (1L << G.W) - 1;
         bbBad = new long[hh]; bbE = new long[hh]; bbS = new long[hh]; bbP = new long[hh]; bbWall = new long[hh]; bbC = new long[hh]; bbMS = new long[hh]; bbMP = new long[hh];
@@ -112,7 +114,7 @@ public class Mem {
     static void setCode(MapLocation l, int c) {
         int i = l.y * G.W + l.x;
         int old = tile[i];
-        tile[i] = (old & ~7) | c;
+        tile[i] = (char) ((old & ~7) | c);
         bbSet(l.x, l.y, old, tile[i]);
     }
 
@@ -127,11 +129,12 @@ public class Mem {
         MapInfo[] infos = r2 < 0 ? G.rc.senseNearbyMapInfos() : G.rc.senseNearbyMapInfos(r2);
         near = infos;
         int w = G.W;
-        int[] t = tile;
+        char[] t = tile;
         MapLocation h = G.here;
         int ne = 0, nm = 0, bestE = 9999, bestM = 9999;
         MapLocation e = null, m = null;
         boolean first = G.round == G.spawnRound;
+        boolean fresh = G.round <= G.spawnRound + 1;   // lc25eh health: no symmetry checks on the first two turns
         // lc25da: soldiers look for our pattern centres every fourth turn, and every turn while on a pattern job
         // (about 4 bytecodes a tile of our paint)
         boolean doC = !first && G.type == UnitType.SOLDIER && (Jobs.job == Plan.SRP || ((G.round + G.id) & 3) == 0);
@@ -158,7 +161,7 @@ public class Mem {
             int mb = mk == PaintType.EMPTY ? 0 : (mk == PaintType.ALLY_SECONDARY ? 16 : 8);
             int nv = (old & ~31) | c | mb;
             if (nv != old) {
-                t[i] = nv;
+                t[i] = (char) nv;
                 if (((nv ^ old) & 24) != 0) {
                     long bit = 1L << l.x;
                     int y = l.y;
@@ -183,7 +186,7 @@ public class Mem {
             }
             if (oc == UNK) {
                 if (c != RUIN && (old >> 5) != 0) blockedUntil[(old >> 5) - 1] = Integer.MAX_VALUE;   // v1.12: a mirror that is no ruin
-                if (!first) newTile(l, c);
+                if (!fresh) newTile(l, c);
                 else if (c == RUIN) slotOf(l);
             }
             if (c == ENEMY) {
@@ -278,7 +281,7 @@ public class Mem {
     static int enemyIn5(MapLocation c) {
         if (scanRound != G.round) return -1;
         int w = G.W, e = 0, u = 0, o = 0, hx = G.here.x, hy = G.here.y, r2 = scanR2;
-        int[] t = tile;
+        char[] t = tile;
         for (int dx = -2; dx <= 2; dx++) {
             int x = c.x + dx;
             if (x < 0 || x >= w) continue;
@@ -300,7 +303,7 @@ public class Mem {
     /** lc25do contest: empty tiles in the 5x5 around ruin c as I remember them */
     static int emptyIn5(MapLocation c) {
         int w = G.W, n = 0;
-        int[] t = tile;
+        char[] t = tile;
         int x0 = c.x - 2, x1 = c.x + 2, y0 = c.y - 2, y1 = c.y + 2;
         if (x0 < 0) x0 = 0;
         if (y0 < 0) y0 = 0;
@@ -529,7 +532,7 @@ public class Mem {
         int c = cy * CW + cx, w = c / 24, b = 1 << (c % 24);
         if ((cellSeen[w] & b) != 0) return;
         int w0 = G.W, x0 = cx * 5, y0 = cy * 5, x1 = Math.min(x0 + 4, w0 - 1), y1 = Math.min(y0 + 4, G.H - 1);
-        int[] t = tile;
+        char[] t = tile;
         // seen = its center tile is known (the first version also wanted the four corners known to the same unit;
         // units see cells piecemeal, so towers knew 11 of the 34 cells the team had seen by round 100 on headphones)
         if ((t[((y0 + y1) >> 1) * w0 + ((x0 + x1) >> 1)] & 7) == UNK) return;
@@ -662,7 +665,7 @@ public class Mem {
 
     static void countPlanned(MapLocation except) {
         int m = 0, p = 0, d = 0, w = G.W, h2 = G.H - 2;
-        int[] t = tile;
+        char[] t = tile;
         for (int s = nRuin; --s >= 0; ) {
             if (owner[s] != 0) continue;
             MapLocation r = ruin[s];

@@ -7,7 +7,7 @@ import battlecode.common.*;
 public class Soldier {
     // SRP sites we gave up on or finished: center y*W+x -> round until we skip it (lc25da: one entry per tile for the
     // centres off the 4-grid, allocated by the first search; the engine charges an array's length)
-    static int[] srpSkip;
+    static char[] srpSkip;   // lc25eh health: char[] from String.repeat (rounds < 65536)
 
     static void turn() throws GameActionException {
         Unit.start("SOL");
@@ -158,7 +158,7 @@ public class Soldier {
         int bd = 1 << 30;
         MapLocation h = G.here;
         int w = G.W;
-        int[] t = Mem.tile;
+        char[] t = Mem.tile;
         for (int dx = -2; dx <= 2; dx++) {
             int x = c.x + dx;
             if (x < 0 || x >= w) continue;
@@ -354,7 +354,7 @@ public class Soldier {
     static void skipSrp(MapLocation c, int rounds) {
         if (c == null || srpSkip == null) return;
         int k = srpKey(c);
-        if (k >= 0 && k < srpSkip.length) srpSkip[k] = G.round + rounds;
+        if (k >= 0 && k < srpSkip.length) srpSkip[k] = (char) Math.min(65535, G.round + rounds);
     }
 
     // v1.13 economy module (second version, lc25ag): every empty tile a soldier paints gets the colour of the 4-grid
@@ -392,8 +392,8 @@ public class Soldier {
             }
         }
         if (srpSkip == null) {
-            if (Clock.getBytecodesLeft() < w * hh + 6000) return null;
-            srpSkip = new int[w * hh];
+            if (Clock.getBytecodesLeft() < 6000) return null;
+            srpSkip = "\0".repeat(w * hh).toCharArray();
         }
         long[] bBad = Mem.bbBad, bS = Mem.bbS, bP = Mem.bbP;
         int[] row = SRP_ROW;
@@ -640,7 +640,7 @@ public class Soldier {
         }
         // v1.13: no marks; the 4-grid colouring says what each tile wants
         int w = G.W;
-        int[] t = Mem.tile;
+        char[] t = Mem.tile;
         MapLocation next = null;
         boolean nextSec = false;
         int bd = 1 << 30, wrong = 0, enemy = 0, unk = 0, marked = 0;
