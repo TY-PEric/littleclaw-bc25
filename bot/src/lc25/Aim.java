@@ -16,22 +16,25 @@ public class Aim {
     static final long[] STEP = {36163146612736L, 72326293225472L, 565049165824L, 4414446608L, 2207223304L, 1103611652L, 141262291456L, 18081573306368L};
 
     static final long[] p0 = new long[16], p1 = new long[16], p2 = new long[16], p3 = new long[16], al = new long[16];
+    static final long[] r0 = new long[16], r1 = new long[16], r2 = new long[16], r3 = new long[16];   // the same for the rings only
+    static int base;             // the map row of index 0 in all of these
     static final long[] ring = new long[64];   // enemy paint on the 5x5 of the free ruins in sight, by map row
-    static int nRing;
+    static int nRing, rLo, rHi;   // their tiles, and the rows of centres that take one
     static MapLocation goal;     // the centre I walk to, the enemy tiles it takes, how near I got and when
     static int lev, goalBest, goalR;
     static int badX = -9, badY = -9, badUntil;   // a centre I could not get to
     static int fv, fx, fy;       // what find found
 
     /** enemy tiles of the 3x3 around every x of rows lo..hi, as four bit planes: rows of bits added three by three */
-    static void planes(long[] b, int lo, int hi) {
+    static void planes(long[] b, int lo, int hi, boolean rings) {
         int H = G.H;
         long[] q0 = p0, q1 = p1, q2 = p2, q3 = p3;
+        if (rings) { q0 = r0; q1 = r1; q2 = r2; q3 = r3; }
         long a = lo > 0 ? b[lo - 1] : 0, l = a << 1, r = a >>> 1;
         long ha = a ^ l ^ r, ga = a & l | r & (a | l);
         a = b[lo]; l = a << 1; r = a >>> 1;
         long hb = a ^ l ^ r, gb = a & l | r & (a | l);
-        for (int y = lo, i = 0; y <= hi; i++) {
+        for (int y = lo, i = lo - base; y <= hi; i++) {
             a = ++y < H ? b[y] : 0; l = a << 1; r = a >>> 1;
             long hc = a ^ l ^ r, gc = a & l | r & (a | l), x = ha ^ hb, c1 = ha & hb | hc & x, z = ga ^ gb, t1 = ga & gb | gc & z, t0 = z ^ gc, c2 = t0 & c1;
             q0[i] = x ^ hc;
@@ -43,8 +46,9 @@ public class Aim {
     }
 
     /** the centres allowed in rows lo..hi, columns hx - d .. hx + d: on the map, no secondary paint of ours within r2 4 (a splash is all
-     *  primary); from afar not next to an enemy tower (the pathing stops at the edge of its range) */
-    static void allow(int lo, int hi, int d, boolean afar) {
+     *  primary) */
+    static void allow(int lo, int hi, int d) {
+        base = lo;
         long[] s = Mem.bbS, m = al;
         int H = G.H, hx = G.here.x, w = d + 2;
         long full = (1L << G.W) - 1, col = hx >= w ? (2L << 2 * w) - 1 << hx - w : (2L << 2 * w) - 1 >>> w - hx, any = 0;
@@ -59,11 +63,24 @@ public class Aim {
             }
         }
         if (G.round < badUntil) cut(badX, badY, lo, hi);
-        if (afar) {
-            for (int k = Mem.net; --k >= 0; ) cut(Mem.et[k].x, Mem.et[k].y, lo, hi);
-            if (mateR != G.round) mates();
-            for (int k = nMate; --k >= 0; ) cut(mate[k].x, mate[k].y, lo, hi);
-        }
+    }
+
+    /** from afar: not next to an enemy tower (the pathing stops at the edge of its range), nor next to another splasher of ours */
+    static void afar(int lo, int hi) {
+        for (int k = Mem.net; --k >= 0; ) cut(Mem.et[k].x, Mem.et[k].y, lo, hi);
+        if (mateR != G.round) mates();
+        for (int k = nMate; --k >= 0; ) cut(mate[k].x, mate[k].y, lo, hi);
+    }
+
+    /** any enemy paint within d tiles of me, by memory */
+    static boolean any(int d) {
+        long[] b = Mem.bbE;
+        long a = 0;
+        int x = G.here.x, y = G.here.y + d, z = y - 2 * d;
+        if (y >= G.H) y = G.H - 1;
+        if (z < 0) z = 0;
+        for (; y >= z; y--) a |= b[y];
+        return (a & (x >= d ? (2L << 2 * d) - 1 << x - d : (2L << 2 * d) - 1 >>> d - x)) != 0;
     }
 
     static final MapLocation[] mate = new MapLocation[4];   // splashers of ours in sight: what lies around them is theirs
@@ -88,12 +105,13 @@ public class Aim {
 
     /** the centre with the most enemy tiles (at least fv + 1 of the call), the nearest of them. u: the packed 7x7 of centres in reach, or 0:
      *  all up to d tiles away */
-    static void find(int lo, int hi, long u, int d) {
+    static void find(int lo, int hi, long u, int d, boolean rings) {
         int hx = G.here.x, hy = G.here.y, fd = 0;
         long win = hx >= d ? (2L << 2 * d) - 1 << hx - d : (2L << 2 * d) - 1 >>> d - hx, right = -1L << hx;
         long[] q0 = p0, q1 = p1, q2 = p2, q3 = p3, m = al;
-        for (int i = hi - lo; i >= 0; i--) {
-            int dy = lo + i - hy;
+        if (rings) { q0 = r0; q1 = r1; q2 = r2; q3 = r3; }
+        for (int i = hi - base, z = lo - base; i >= z; i--) {
+            int dy = base + i - hy;
             long c;
             if (u != 0) {
                 c = u >>> (dy + 3) * 7 & 127;
@@ -115,7 +133,7 @@ public class Aim {
             int r = a == 0 ? 99 : Long.numberOfTrailingZeros(a) - hx, l = b == 0 ? 99 : hx - 63 + Long.numberOfLeadingZeros(b);
             int dx = r <= l ? r : l, g = dy < 0 ? -dy : dy;
             if (dx > g) g = dx;
-            if (v > fv || g < fd) { fv = v; fd = g + 1; fx = r <= l ? hx + r : hx - l; fy = lo + i; }
+            if (v > fv || g < fd) { fv = v; fd = g + 1; fx = r <= l ? hx + r : hx - l; fy = base + i; }
         }
     }
 
@@ -128,6 +146,8 @@ public class Aim {
     /** the enemy tiles on the 5x5 of the free ruins in sight; how many */
     static void rings(int lo, int hi) {
         nRing = 0;
+        rLo = hi + 1;
+        rHi = lo - 1;
         boolean clear = true;
         for (int k = Mem.nFr; --k >= 0; ) {
             int s = Mem.frS[k];
@@ -135,6 +155,8 @@ public class Aim {
             int x = Mem.ruin[s].x, y = Mem.ruin[s].y;
             if (y + 3 < lo || y - 3 > hi) continue;
             if (clear) { clear = false; for (int j = hi + 1; j >= lo; j--) ring[j] = 0; if (lo > 0) ring[lo - 1] = 0; }
+            if (y - 3 < rLo) rLo = y - 3 < lo ? lo : y - 3;
+            if (y + 3 > rHi) rHi = y + 3 > hi ? hi : y + 3;
             long m = 31L << x - 2;
             for (int j = y - 2 < lo - 1 ? lo - 1 : y - 2, z = y + 2 > hi + 1 ? hi + 1 : y + 2; j <= z; j++) {
                 if (j < 0 || j >= G.H) continue;
@@ -145,22 +167,33 @@ public class Aim {
         }
     }
 
-    /** the best centre into fv (its worth in enemy tiles), fx, fy */
-    static void best(int lo, int hi, long u, int d, boolean afar) {
-        allow(lo, hi, d, afar);
+    /** the tables for the centres of rows lo..hi, up to d columns away */
+    static void tables(int lo, int hi, int d) {
+        allow(lo, hi, d);
         rings(lo, hi);
+        planes(Mem.bbE, lo, hi, false);
+        if (nRing > 0) planes(ring, rLo, rHi, true);
+    }
+
+    /** the best centre of rows lo..hi (of those in the tables) into fv (its worth in enemy tiles), fx, fy */
+    static void best(int lo, int hi, long u, int d) {
         int rv = 0, rx = 0, ry = 0;
         if (nRing > 0) {
-            planes(ring, lo, hi);
             fv = 0;
-            find(lo, hi, u, d);
+            find(lo > rLo ? lo : rLo, hi < rHi ? hi : rHi, u, d, true);
             if (fv > 0) { rx = fx; ry = fy; rv = count(fx, fy) + fv + (fv == nRing ? 3 : 0); }
         }
-        planes(Mem.bbE, lo, hi);
         fv = 0;
-        find(lo, hi, u, d);
+        find(lo, hi, u, d, false);
         if (rv >= fv && rv > 0) { fv = rv; fx = rx; fy = ry; }
     }
+
+    static MapLocation bareAt;   // a look round from here found nothing worth a walk
+    static int bareUntil;
+
+    static boolean bare() { return G.round < bareUntil && G.cheb(G.here, bareAt) < 3; }
+
+    static void setBare() { bareAt = G.here; bareUntil = G.round + 5; }
 
     /** true if this turn goes to a splash or to the walk to one */
     static boolean work() throws GameActionException {
@@ -181,7 +214,10 @@ public class Aim {
                 for (int d = 8; --d >= 0; )
                     if (rc.canMove(G.DIRS[d]) && !(out && Nav.inTowerRange(G.here.add(G.DIRS[d])))) { fm |= 1 << d; u |= STEP[d]; }
             }
-            best(hy > 3 ? hy - 3 : 0, hy + 3 < H ? hy + 3 : H - 1, u, 3, false);
+            boolean wide = goal == null && !bare() && Clock.getBytecodesLeft() > 7000;
+            int w = wide ? 5 : 3, lo = hy > w ? hy - w : 0, hi = hy + w < H ? hy + w : H - 1;
+            tables(lo, hi, w);
+            best(hy > 3 ? hy - 3 : 0, hy + 3 < H ? hy + 3 : H - 1, u, 3);
             int v = fv, x = fx, y = fy;
             if (goal != null && v < count(goal.x, goal.y)) {
                 // in reach and not offered: one of us has laid a secondary tile next to it since
@@ -189,9 +225,11 @@ public class Aim {
                 if (i >= 0 && i < 7 && j >= 0 && j < 7 && (u >>> j * 7 + i & 1) != 0) goal = null;
             }
             if (v < GOOD) {
-                if (goal == null && Clock.getBytecodesLeft() > 4500) {
-                    best(hy > 5 ? hy - 5 : 0, hy + 5 < H ? hy + 5 : H - 1, 0, 5, true);
+                if (goal == null && wide) {
+                    afar(lo, hi);
+                    best(lo, hi, 0, 5);
                     if (fv >= MIN && fv >= v + FAR) aim(fx, fy, fv);
+                    else if (v < MIN) setBare();
                 }
                 if (goal != null && (lev >= v + FAR || v < MIN)) { walk(); return true; }
             }
@@ -211,21 +249,25 @@ public class Aim {
                 if (rc.isMovementReady() && Clock.getBytecodesLeft() > 6500) next();
                 return true;
             }
-        } else if (goal == null && Clock.getBytecodesLeft() > 4500) next();
+        } else if (goal == null && Clock.getBytecodesLeft() > 7000) next();
         if (goal != null) { walk(); return true; }
         return false;
     }
 
     /** the next goal while the splash cools */
     static void next() throws GameActionException {
-        int hy = G.here.y, H = G.H;
-        best(hy > 4 ? hy - 4 : 0, hy + 4 < H ? hy + 4 : H - 1, 0, 4, true);
+        if (bare() || !any(8)) return;
+        int hy = G.here.y, H = G.H, lo = hy > 7 ? hy - 7 : 0, hi = hy + 7 < H ? hy + 7 : H - 1;
+        tables(lo, hi, 7);
+        afar(lo, hi);
+        best(hy > 4 ? hy - 4 : 0, hy + 4 < H ? hy + 4 : H - 1, 0, 4);
         int v = fv, x = fx, y = fy;
-        if (v < GOOD && Clock.getBytecodesLeft() > 5500) {
-            best(hy > 7 ? hy - 7 : 0, hy + 7 < H ? hy + 7 : H - 1, 0, 7, true);
+        if (v < GOOD) {
+            best(lo, hi, 0, 7);
             if (fv > v) { v = fv; x = fx; y = fy; }
         }
         if (v >= MIN) { aim(x, y, v); if (G.rc.isMovementReady()) walk(); }
+        else setBare();
     }
 
     static void aim(int x, int y, int v) {
@@ -259,11 +301,11 @@ public class Aim {
         int d = G.cheb(G.here, tower), hy = G.here.y;
         if (d < 5 || G.rc.getPaint() < 55 + 2 * d) return;
         int lo = hy > 2 ? hy - 2 : 0, hi = hy + 2 < G.H ? hy + 2 : G.H - 1;
-        allow(lo, hi, 2, false);
-        planes(Mem.bbE, lo, hi);
+        allow(lo, hi, 2);
+        planes(Mem.bbE, lo, hi, false);
         fv = TRIP - 1;
         fx = -1;
-        find(lo, hi, HERE, 2);
+        find(lo, hi, HERE, 2, false);
         if (fx >= 0) fire(fx, fy, fv);
     }
 
