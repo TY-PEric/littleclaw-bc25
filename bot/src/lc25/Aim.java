@@ -59,7 +59,25 @@ public class Aim {
             }
         }
         if (G.round < badUntil) cut(badX, badY, lo, hi);
-        if (afar) for (int k = Mem.net; --k >= 0; ) cut(Mem.et[k].x, Mem.et[k].y, lo, hi);
+        if (afar) {
+            for (int k = Mem.net; --k >= 0; ) cut(Mem.et[k].x, Mem.et[k].y, lo, hi);
+            if (mateR != G.round) mates();
+            for (int k = nMate; --k >= 0; ) cut(mate[k].x, mate[k].y, lo, hi);
+        }
+    }
+
+    static final MapLocation[] mate = new MapLocation[4];   // splashers of ours in sight: what lies around them is theirs
+    static int nMate, mateR = -1;
+
+    static void mates() {
+        mateR = G.round;
+        nMate = 0;
+        RobotInfo[] rs = Mem.robots;
+        for (int k = rs.length; --k >= 0; )
+            if (rs[k].type == UnitType.SPLASHER && rs[k].team == G.me && rs[k].paintAmount >= 50) {
+                mate[nMate] = rs[k].location;
+                if (++nMate == 4) return;
+            }
     }
 
     static void cut(int x, int y, int lo, int hi) {
@@ -165,6 +183,11 @@ public class Aim {
             }
             best(hy > 3 ? hy - 3 : 0, hy + 3 < H ? hy + 3 : H - 1, u, 3, false);
             int v = fv, x = fx, y = fy;
+            if (goal != null && v < count(goal.x, goal.y)) {
+                // in reach and not offered: one of us has laid a secondary tile next to it since
+                int i = goal.x - hx + 3, j = goal.y - hy + 3;
+                if (i >= 0 && i < 7 && j >= 0 && j < 7 && (u >>> j * 7 + i & 1) != 0) goal = null;
+            }
             if (v < GOOD) {
                 if (goal == null && Clock.getBytecodesLeft() > 4500) {
                     best(hy > 5 ? hy - 5 : 0, hy + 5 < H ? hy + 5 : H - 1, 0, 5, true);

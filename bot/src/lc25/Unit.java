@@ -231,6 +231,25 @@ public class Unit {
         return a;
     }
 
+    /** as many of my kind nearer to a dirty ruin than I as its enemy tiles in sight need */
+    static boolean enough(MapLocation ru) {
+        int d = G.here.distanceSquaredTo(ru);
+        if (d > 41) return false;
+        long m = 31L << ru.x - 2;
+        int e = 0, H = G.H;
+        for (int y = ru.y - 2, z = y + 5; y < z; y++) if (y >= 0 && y < H) e += Long.bitCount(Mem.bbE[y] & m);
+        if (e == 0) return false;
+        int need = G.type == UnitType.MOPPER ? 1 + (e + 3) / 6 : e < 10 ? 1 : 2;
+        RobotInfo[] rs = Mem.robots;
+        for (int k = rs.length; --k >= 0; ) {
+            RobotInfo r = rs[k];
+            if (r.type != G.type || r.team != G.me || r.paintAmount == 0) continue;
+            int q = r.location.distanceSquaredTo(ru);
+            if (q <= 8 && (q < d || q == d && r.ID < G.id) && --need == 0) return true;
+        }
+        return false;
+    }
+
     static int alliesNear(MapLocation l, int r2) {
         RobotInfo[] rs = Mem.robots;
         int n = 0;

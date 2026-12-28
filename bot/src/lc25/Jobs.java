@@ -260,6 +260,7 @@ public class Jobs {
             case Plan.CLEAN: {
                 int s = Mem.slotAt(tgt);
                 if (s < 0 || Mem.owner[s] != 0 || Mem.dirty[s] == 0) return "ruin clean";
+                if (Unit.enough(tgt)) { skipClean[s] = r + 30; return "enough of us there"; }
                 if (r - since > Plan.CLEAN_MAX) {
                     skipClean[s] = r + Plan.CLEAN_SKIP;
                     return "clean timeout";
