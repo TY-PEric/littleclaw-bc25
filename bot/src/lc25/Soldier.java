@@ -17,7 +17,11 @@ public class Soldier {
         // (lc25ad 14%); the rest of the turn then ran a round later on stale sensing. Skip the job instead.
         if (G.round == G.spawnRound && Clock.getBytecodesLeft() < 3800) { G.why("wait", null, "spawn turn short of bytecodes"); return; }
         // lc25dc supply: low on paint next to a tower with paint to spare: take it before working
-        if (Jobs.job != Plan.REFILL && G.rc.getPaint() < 60) Unit.topUp();
+        if (Jobs.job != Plan.REFILL && Jobs.job != Plan.ATTACK) {   // lc25
+            boolean atWork = (Jobs.job == Plan.TOWER || Jobs.job == Plan.SRP || Jobs.job == Plan.RING)
+                    && Jobs.tgt != null && G.cheb(G.here, Jobs.tgt) <= 5;
+            if (!atWork || G.rc.getPaint() < 100) Unit.topUp(true);
+        }
         MapLocation t = Jobs.tgt;
         switch (Jobs.job) {
             case Plan.REFILL:
@@ -42,7 +46,7 @@ public class Soldier {
                 if (Clock.getBytecodesLeft() > 2500) Micro.paintAny();
                 break;
         }
-        if (Jobs.job != Plan.REFILL && Clock.getBytecodesLeft() > 1500) Unit.topUp();
+        if (Jobs.job != Plan.REFILL && Clock.getBytecodesLeft() > 1500) Unit.topUp(false);   // lc25
         Unit.standOff();   // lc25dq health check 3
         G.prof();
         Comms.unitReport();
@@ -231,7 +235,12 @@ public class Soldier {
      *  says, else my choice) and the first tile goes down; the walk round the ruin paints the rest */
     static void buildTower(MapLocation ru) throws GameActionException {
         int s = Mem.slotAt(ru), d0 = G.cheb(G.here, ru);
-        if (d0 > 5 || !Pat.inside(ru)) {
+        if (s < 0 || !Pat.inside(ru)) {   // lc25
+            if (s >= 0) { Mem.blockedUntil[s] = G.round + Plan.TOWER_BLOCK; Mem.blockDirty[s] = false; }
+            Jobs.set(Plan.EXPLORE, null, "ruin at edge");
+            return;
+        }
+        if (d0 > 5) {
             if (outOfReach(ru, s)) return;
             Nav.goTo(ru);
             G.why("tower", ru, "going");
@@ -280,7 +289,7 @@ public class Soldier {
             UnitType ty = TOWER_TYPES[(tt + k) % 3];
             if (G.rc.canCompleteTowerPattern(ty, ru)) {
                 G.rc.completeTowerPattern(ty, ru);
-                if (s >= 0) Mem.setRuin(s, 1, Mem.typeCode(ty), 500, G.round + 1);
+                if (s >= 0) { Mem.setRuin(s, 1, Mem.typeCode(ty), 500, G.round + 1); Mem.tpAt[s] = G.round; }   // lc25
                 // v1.10 opening: the new tower holds 500 and stands next to me; top up there before walking off
                 if (G.rc.getPaint() < Plan.refillHi(G.type)) Jobs.set(Plan.REFILL, ru, "built " + G.tname(ty) + Mem.typeCode(ty) + ", top up");
                 else Jobs.set(Plan.EXPLORE, null, "built " + G.tname(ty) + Mem.typeCode(ty));

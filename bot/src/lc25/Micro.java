@@ -19,7 +19,7 @@ public class Micro {
             int s = r.health * 4 + (r.type == UnitType.MOPPER ? 200 : 0);
             if (s < bs) { bs = s; best = r; }
         }
-        if (best != null) G.rc.attack(best.location);
+        if (best != null && G.rc.canAttack(best.location)) G.rc.attack(best.location);   // lc25
         if (any && G.rc.canAttack(null)) G.rc.attack(null);
     }
 
@@ -172,7 +172,7 @@ public class Micro {
                 if (!G.rc.canAttack(c)) continue;
                 bs = v; best = c;
             }
-            if (best != null) {
+            if (best != null && G.rc.canAttack(best)) {   // lc25
                 G.rc.attack(best, false);
                 Jobs.progress();
                 G.why("clean", ru, "splashed " + bs + " enemy tiles");
@@ -327,7 +327,7 @@ public class Micro {
             int p = r.paintAmount + (r.type == UnitType.SOLDIER ? 30 : 0);
             if (p > bp && G.rc.canAttack(r.location)) { bp = p; tgt = r; }
         }
-        if (tgt != null) {
+        if (tgt != null && G.rc.canAttack(tgt.location)) {   // lc25
             G.rc.attack(tgt.location);
             G.why("mop unit", tgt.location, G.tname(tgt.type));
             return true;
@@ -458,7 +458,8 @@ public class Micro {
                 if (q != 0 && !Pat.clash(x, y, 25 - Integer.bitCount(Pat.wrong | Pat.unk)) && Soldier.dab(x, y, Pat.nearest(q, hx - x, hy - y))) return;
             }
         }
-        if (Plan.lean() || !Plan.groundOk(G.rc.getPaint())) return;   // v1.10 opening: pattern tiles only; lc25el: plain ground waits
+        int paint = G.rc.getPaint();   // lc25
+        if (Plan.lean() ? !Plan.leanGroundOk(paint) : !Plan.groundOk(paint)) return;
         long full = W >= 64 ? -1L : (1L << W) - 1;
         long[] bB = Mem.bbBad, bP = Mem.bbP, bS = Mem.bbS;
         sh = hx - 3;

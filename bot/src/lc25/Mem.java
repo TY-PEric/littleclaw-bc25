@@ -322,7 +322,8 @@ public class Mem {
     static void setRuin(int s, int ow, int tt, int paint, int rnd) {
         if (s < 0 || rnd < info[s]) return;
         int d = ow != 0 ? 0 : dirty[s];
-        if (owner[s] != ow || ttype[s] != tt || dirty[s] != d || info[s] == 0) changed[s] = rnd;
+        boolean pFlip = ow == 1 && owner[s] == 1 && ((tpaint[s] >= 120) != (paint >= 120)) && rnd - changed[s] >= 6;   // lc25
+        if (owner[s] != ow || ttype[s] != tt || dirty[s] != d || info[s] == 0 || pFlip) changed[s] = rnd;
         if (owner[s] != ow) { towerVer++; stN[s] = stL[s] = 0; }
         if (ow != 0) clEnd[s] = 0;
         owner[s] = ow;
@@ -478,7 +479,8 @@ public class Mem {
                 extra = 2;
             }
             MapLocation r = ruin[s];
-            int d = Math.max(Math.abs(r.x - h.x), Math.abs(r.y - h.y)) + extra + (tp < want ? (want - tp) / 10 : 0);
+            int bonus = (ttype[s] == 1 && tp >= want ? 4 : 0) + (tp >= 300 ? 2 : 0);   // lc25
+            int d = Math.max(Math.abs(r.x - h.x), Math.abs(r.y - h.y)) + extra + (tp < want ? (want - tp) / 10 : 0) - bonus;
             if (d < bd) { bd = d; best = r; }
         }
         return best;
@@ -505,7 +507,8 @@ public class Mem {
 
 
     // one pass over the ruin table per turn (ruinPass): nearest known free ruin, enemy tower, dirty ruin
-    static MapLocation knownFree, knownEnemy, knownDirty;
+    static MapLocation knownFree, knownEnemy, knownDirty, richTower;   // lc25
+    static int richTowerD = 999;
     static MapLocation[] et = new MapLocation[8];   // enemy towers within r2 64, for Nav
     static int[] etr = new int[8];
     static int net;
@@ -513,27 +516,35 @@ public class Mem {
     static void ruinPass(int maxD, int[] skipClean) {
         MapLocation h = G.here;
         int hx = h.x, hy = h.y, rnd = G.round;
-        int bf = maxD + 1, be = maxD + 1, bdt = maxD + 1;
-        MapLocation f = null, e = null, dt = null;
+        int bf = maxD + 1, be = maxD + 1, bdt = maxD + 1, brt = 999;   // lc25
+        MapLocation f = null, e = null, dt = null, rt = null;
         int n = 0;
         // lc25do contest: a mopper counts a dirty ruin on the enemy's half as Plan.THEIR_HALF_FARTHER steps farther
         // (31% of lc25dn's mopper cleaning turns were there; the enemy finished 130 of 138 such ruins anyway, while 72
         // of ours and in the middle went without a mopper)
-        int[] fu = Jobs.farUntil;
         for (int s = nRuin; --s >= 0; ) {
             int ow = owner[s];
-            if (ow == 1 || info[s] == 0) continue;
+            if (info[s] == 0) continue;   // lc25
             MapLocation l = ruin[s];
             int dx = l.x - hx, dy = l.y - hy;
             if (dx < 0) dx = -dx;
             if (dy < 0) dy = -dy;
             int d = dx > dy ? dx : dy;
+            if (ow == 1) {   // lc25
+                int tp = tpaint[s];
+                if (ttype[s] != 0 && rnd - tpAt[s] > Plan.TP_STALE) tp = 0;
+                if (d < brt && tp >= (ttype[s] == 1 ? 120 : 200) && (Jobs.nNoWay == 0 || !Jobs.isNoWay(l))) {
+                    brt = d;
+                    rt = l;
+                }
+                continue;
+            }
             if (ow == 2) {
                 if (d <= 8 && n < 8) { et[n] = l; etr[n] = ttype[s] == 2 ? 16 : 9; n++; }
-                if (d < be && fu[s] <= rnd) { be = d; e = l; }
+                if (d < be) { be = d; e = l; }
             } else {
                 if (d < bf && blockedUntil[s] <= rnd && dirty[s] == 0 && (clEnd[s] <= rnd || !claimed(s, l, d))) { bf = d; f = l; }
-                if (dirty[s] != 0 && (skipClean == null || skipClean[s] <= rnd && fu[s] <= rnd)) {
+                if (dirty[s] != 0 && (skipClean == null || skipClean[s] <= rnd)) {
                     int dd = d;
                     if (skipClean != null && G.type == UnitType.MOPPER && Plan.theirHalf(l)) {
                         if (ttype[s] == 1) continue;   // lc25dp: the enemy's own site on its half
@@ -547,6 +558,8 @@ public class Mem {
         knownFree = f;
         knownEnemy = e;
         knownDirty = dt;
+        richTower = rt;   // lc25
+        richTowerD = brt;
     }
 
     static final int[] CDX = {1, 1, 0, -1, -1, -1, 0, 1}, CDY = {0, 1, 1, 1, 0, -1, -1, -1};

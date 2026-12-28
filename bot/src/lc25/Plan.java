@@ -91,7 +91,7 @@ public class Plan {
     // of taking a job it cannot do (a MoneyTower soldier stood at an empty tile with 22 paint for 265 rounds).
     static int actMin(UnitType t) { return t == UnitType.SOLDIER ? 25 : (t == UnitType.SPLASHER ? 50 : 0); }
     static final int STEP_IN = 30;   // paint in the tower worth stepping next to it for (or what I still want, if less)
-    static final int TP_STALE = 10;   // lc25dv: rounds a money/defense tower's paint reading stays good (it spends on units)
+    static final int TP_STALE = 45;   // lc25
     static final int WAIT_R2 = 8;    // waiting for a tower to fill: within r2 8 of it, where no ally touches me
     static int refillLo(UnitType t) { return t == UnitType.SOLDIER ? 40 : (t == UnitType.MOPPER ? 25 : 60); }
     static int refillHi(UnitType t) { return t == UnitType.SOLDIER ? 150 : (t == UnitType.MOPPER ? 80 : 250); }
@@ -120,9 +120,6 @@ public class Plan {
     static boolean threat() { return Mem.nEnemyUnits >= (TURTLE ? 1 : 3); }
 
     static final int THIN_BIG = 200, THIN_MID = 150;
-    static final int STEP_FROM = 60;     // units born after this round step off at once
-    static final int FAR_SKIP = 60;      // rounds a ruin or tower is left alone after I came no nearer to it, or found nothing to do there
-    static final int FRONT_FROM = 100;   // a splasher without a job goes to the front from this round
     /** lc25eo: late units. A unit standing next to our own costs both a paint a turn, a fifth of all paint we put into units in rounds 200-300 (the
      *  champion an eighth), and nearly half of our soldiers have nothing to do by then: splashers, and the others only where few are about */
     static UnitType lateType(int spawned, int moppers) {
@@ -408,15 +405,26 @@ public class Plan {
      *  tower's 120 paint brings 500, a pattern's 125 brings 3 a round to every tower. So until GROUND_BIG (maps of 2100+
      *  tiles) or GROUND_MID (1001+) a soldier paints plain ground only with a tower's worth and a walk's in hand, and goes
      *  looking for ruins instead */
-    static final int GROUND_BIG = 100, GROUND_MID = 120;
-    static int groundRound = -1, groundKeep;
+    static final int GROUND_BIG = 90, GROUND_MID = 85;   // lc25
+    static int groundRound = -1;
     static boolean groundOk(int paint) {
+        if (G.type != UnitType.SOLDIER) return true;   // lc25
+        if (Jobs.job == Plan.REFILL) return false;
         if (groundRound < 0) {
             int a = G.W * G.H;
             groundRound = a >= 2100 ? GROUND_BIG : (a > 1000 ? GROUND_MID : 0);
-            groundKeep = a >= 2100 ? 170 : 130;
         }
-        return G.round >= groundRound || paint >= groundKeep || G.type != UnitType.SOLDIER;
+        if (G.round >= groundRound) return true;   // lc25
+        boolean onTower = Jobs.job == Plan.TOWER;
+        if (Mem.richTowerD <= 14) return paint >= (onTower ? 110 : 55);
+        if (Mem.richTowerD <= 22) return paint >= (onTower ? 130 : 85);
+        return paint >= (G.BIG ? 135 : 105);
+    }
+    static boolean leanGroundOk(int paint) {
+        if (Jobs.job == Plan.REFILL) return false;
+        if (Jobs.job == Plan.TOWER) return paint >= (G.BIG ? 160 : 145);
+        if (Mem.richTowerD <= 10) return paint >= 115;
+        return paint >= (G.BIG ? 150 : 135);
     }
 
     /** where a new unit is placed: the tile nearest the map center (rush: nearest the enemy's mirror of home) */

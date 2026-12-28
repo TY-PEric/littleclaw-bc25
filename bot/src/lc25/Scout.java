@@ -45,7 +45,9 @@ public class Scout {
             MapLocation l = Mem.ruin[s];
             int[] hw = lv == 2 ? HW8 : HW5;
             int x = l.x, y = l.y, rr = hw.length - 1;
-            for (int cy = (y - rr + 2) / 5; cy < ch; cy++) {   // rows whose center is within rr: 5 cy + 2 >= y - rr
+            int cy0 = (y - rr + 2) / 5;   // lc25
+            if (cy0 < 0) cy0 = 0;
+            for (int cy = cy0; cy < ch; cy++) {
                 int dy = 5 * cy + 2 - y;
                 if (dy < -rr) continue;
                 if (dy > rr) break;

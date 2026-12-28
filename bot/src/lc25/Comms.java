@@ -110,7 +110,8 @@ public class Comms {
 
     static int ruinMsg(int s) {
         MapLocation l = Mem.ruin[s];
-        return (RUIN << 28) | (l.x << 22) | (l.y << 16) | ((Mem.info[s] & 2047) << 5) | (Mem.dirty[s] << 4)
+        int b4 = Mem.owner[s] == 1 ? (Mem.tpaint[s] >= 120 ? 1 : 0) : Mem.dirty[s];   // lc25
+        return (RUIN << 28) | (l.x << 22) | (l.y << 16) | ((Mem.info[s] & 2047) << 5) | (b4 << 4)
                 | (Mem.owner[s] << 2) | Mem.ttype[s];
     }
 
@@ -152,11 +153,14 @@ public class Comms {
             }
             int rnd = (v >>> 5) & 2047;
             if (rnd > Mem.info[s]) {
-                int ow = (v >>> 2) & 3;
-                // lc25dv: a tower of ours heard of, paint unknown: a paint tower makes 5 a round, call it 150; a money
-                // or defense tower makes none (its 500 at birth goes on units)
-                Mem.setRuin(s, ow, v & 3, ow == 1 && Mem.tpaint[s] == 0 ? ((v & 3) == 0 ? 150 : 0) : Mem.tpaint[s], rnd);
-                Mem.setDirty(s, ow == 0 ? (v >>> 4) & 1 : 0, rnd);
+                int ow = (v >>> 2) & 3, tt = v & 3, b4 = (v >>> 4) & 1;   // lc25
+                int p = Mem.tpaint[s];
+                if (ow == 1 && rnd > Mem.tpAt[s]) {
+                    p = b4 != 0 ? (p >= 120 ? p : 300) : (tt == 0 ? 50 : 0);
+                    Mem.tpAt[s] = rnd;
+                }
+                Mem.setRuin(s, ow, tt, p, rnd);
+                Mem.setDirty(s, ow == 0 ? b4 : 0, rnd);
                 Mem.sentAt[s] = Mem.changed[s]; // heard it from a tower: no need to tell that tower back
             }
         } else if (t == CELLS) {
@@ -196,10 +200,14 @@ public class Comms {
             cl = Scout.claimOut();
             if (cl != 0) Scout.tell = false;
         }
-        if (cl != 0) { G.rc.sendMessage(tw, cl); return; }
+        if (cl != 0) {   // lc25
+            if (G.rc.canSenseRobotAtLocation(tw) && G.rc.canSendMessage(tw, cl)) G.rc.sendMessage(tw, cl);
+            return;
+        }
         if (!tw.equals(lastTower)) {
             // a tower the last one cannot reach may not know anything we know (towers pass news on within r2 80)
-            if (lastTower == null || lastTower.distanceSquaredTo(tw) > 80 || Mem.owner[Mem.slotAt(lastTower)] != 1) {
+            int ls = lastTower == null ? -1 : Mem.slotAt(lastTower);   // lc25
+            if (lastTower == null || lastTower.distanceSquaredTo(tw) > 80 || ls < 0 || Mem.owner[ls] != 1) {
                 for (int s = Mem.nRuin; --s >= 0; ) Mem.sentAt[s] = 0;
                 for (int w = Mem.NW; --w >= 0; ) Mem.cellSent[w] = 0;
                 Mem.symReported = 7;
@@ -340,8 +348,10 @@ public class Comms {
             if (nIn < 24) now[nIn++] = r.ID;
             for (int q = nRp; --q >= 0; ) if (rpId[q] == r.ID) {   // lc25el: "somebody has it" / "a tower stands there"
                 int s = rpS[q];
-                G.rc.sendMessage(r.location, Mem.owner[s] != 0 ? ruinMsg(s) : claimMsg(s));
-                sent++;
+                if (G.rc.canSendMessage(r.location)) {   // lc25
+                    G.rc.sendMessage(r.location, Mem.owner[s] != 0 ? ruinMsg(s) : claimMsg(s));
+                    sent++;
+                }
                 break;
             }
             // v1.13 expansion: the seen-cell words, all of them to a new unit on its first turn (on top of its 8 facts),
@@ -349,9 +359,13 @@ public class Comms {
             int words = fresh ? (G.round - newRound == 1 ? nMap : 0) : (came ? nMap : 0);
             int per = (fresh ? 8 : 3) + words;
             if (words == 0 && nMap > 0 && !fresh && r.type != UnitType.SPLASHER) {
-                for (int w = Mem.NW; --w >= 0 && sent < 16; ) if (Mem.cellAt[w] >= G.round - 1) { G.rc.sendMessage(r.location, cellMsg(w)); sent++; }
+                for (int w = Mem.NW; --w >= 0 && sent < 16 && Clock.getBytecodesLeft() > 2000; ) if (Mem.cellAt[w] >= G.round - 1) {   // lc25
+                    if (!G.rc.canSendMessage(r.location)) break;
+                    G.rc.sendMessage(r.location, cellMsg(w));
+                    sent++;
+                }
             }
-            for (int j = 0; j < per && sent < 16; j++) {
+            for (int j = 0; j < per && sent < 16 && Clock.getBytecodesLeft() > 2000; j++) {   // lc25
                 int msg;
                 if (j < words) {
                     msg = j >= Mem.NW ? Scout.msgIf(j - Mem.NW) : (Mem.cellSeen[j] == 0 ? 0 : cellMsg(j));
@@ -366,6 +380,7 @@ public class Comms {
                     if (Mem.info[s] == 0) continue;
                     msg = Mem.owner[s] == 0 ? freeMsg(s) : ruinMsg(s);
                 }
+                if (!G.rc.canSendMessage(r.location)) break;   // lc25
                 G.rc.sendMessage(r.location, msg);
                 sent++;
             }

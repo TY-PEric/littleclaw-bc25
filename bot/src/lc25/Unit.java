@@ -4,17 +4,6 @@ import battlecode.common.*;
 
 /** Start of every unit turn (sense, read messages) and small shared helpers. */
 public class Unit {
-    /** the turn I am born, before I read the map (that takes this turn and most of the next): one step toward the middle of the map, on our paint so that I can hear the tower */
-    static void firstStep(RobotController rc) throws GameActionException {
-        if (rc.getType().isTowerType() || !rc.isMovementReady()) return;
-        MapLocation h = rc.getLocation();
-        Direction d = h.directionTo(new MapLocation(rc.getMapWidth() / 2, rc.getMapHeight() / 2));
-        for (int k = 3; --k >= 0; ) {
-            Direction e = k == 2 ? d : k == 1 ? d.rotateLeft() : d.rotateRight();
-            if (e != Direction.CENTER && rc.canMove(e) && rc.senseMapInfo(h.add(e)).getPaint().isAlly()) { rc.move(e); return; }
-        }
-    }
-
     static void start(String role) throws GameActionException {
         G.role = role;
         G.prof();
@@ -56,7 +45,7 @@ public class Unit {
                 if (G.rc.canCompleteTowerPattern(tt, r)) {
                     G.rc.completeTowerPattern(tt, r);
                     int s = Mem.slotAt(r);
-                    if (s >= 0) Mem.setRuin(s, 1, Mem.typeCode(tt), 500, G.round + 1);
+                    if (s >= 0) { Mem.setRuin(s, 1, Mem.typeCode(tt), 500, G.round + 1); Mem.tpAt[s] = G.round; }   // lc25
                     G.trig[2]++;
                     return;
                 }
@@ -111,25 +100,38 @@ public class Unit {
      *  up to full (an action). lc25db: 9 times a game (r1-200) a soldier under 120 paint passed within 2 of a tower
      *  holding 100+, and half of those walked back 4+ steps to refill within 40 rounds. The tower keeps TOPUP_KEEP for
      *  the next soldier. */
-    static final int TOPUP_KEEP = 200, TOPUP_MIN = 30;
+    static final int TOPUP_KEEP = 200, TOPUP_MIN = 30, TOPUP_IDLE_MIN = 15;   // lc25
 
     static void topUp() throws GameActionException {
+        topUp(false);   // lc25
+    }
+    static void topUp(boolean beforeMove) throws GameActionException {
         if (!G.rc.isActionReady()) return;
         int paint = G.rc.getPaint(), cap = G.type.paintCapacity;
-        if (paint >= Plan.refillHi(G.type)) return;
+        int minTake = beforeMove ? TOPUP_MIN : TOPUP_IDLE_MIN;   // lc25
+        if (cap - paint < minTake) return;
         MapLocation h = G.rc.getLocation();
         RobotInfo[] rs = Mem.robots;
         if (rs == null) return;
+        int chips = G.rc.getMoney();   // lc25
+        int reserve = G.rc.getNumberTowers() < 25 ? 1000 : 0;
+        boolean lean = Plan.lean();
         for (int k = rs.length; --k >= 0; ) {
             RobotInfo r = rs[k];
             if (r.team != G.me || !r.type.isTowerType() || h.distanceSquaredTo(r.location) > 2) continue;
             RobotInfo tw = G.rc.senseRobotAtLocation(r.location);
             if (tw == null || tw.team != G.me) continue;
-            int amt = Math.min(cap - paint, tw.paintAmount - TOPUP_KEEP);
-            if (amt < TOPUP_MIN || !G.rc.canTransferPaint(tw.location, -amt)) continue;
+            boolean isPaintT = tw.type.paintPerTurn > 0;   // lc25
+            boolean mightSpawn = G.round <= 5 || (lean
+                    ? chips >= (G.BIG ? 1250 : Plan.LEAN_IDLE_CHIPS)
+                    : chips >= reserve + (isPaintT ? 150 : 250));
+            if (!isPaintT && tw.paintAmount < 200 && Mem.nEnemyUnits == 0) mightSpawn = false;
+            int keep = mightSpawn ? TOPUP_KEEP : 0;
+            int amt = Math.min(cap - paint, tw.paintAmount - keep);
+            if (amt < minTake || !G.rc.canTransferPaint(tw.location, -amt)) continue;
             G.rc.transferPaint(tw.location, -amt);
             int s = Mem.slotAt(tw.location);
-            if (s >= 0) Mem.tpaint[s] = tw.paintAmount - amt;
+            if (s >= 0) { Mem.tpaint[s] = tw.paintAmount - amt; Mem.tpAt[s] = G.round; }   // lc25
             G.trig[6]++;
             return;
         }
@@ -245,16 +247,7 @@ public class Unit {
     /** as many of my kind nearer to a dirty ruin than I as its enemy tiles in sight need */
     static boolean enough(MapLocation ru) {
         int d = G.here.distanceSquaredTo(ru);
-        if (d > 41) {   // out of sight: two of us nearer to it will do
-            if (G.type != UnitType.SPLASHER) return false;
-            RobotInfo[] rs = Mem.robots;
-            int n = 0;
-            for (int k = rs.length; --k >= 0; ) {
-                RobotInfo r = rs[k];
-                if (r.type == UnitType.SPLASHER && r.team == G.me && r.paintAmount >= 100 && r.location.distanceSquaredTo(ru) < d && ++n == 2) return true;
-            }
-            return false;
-        }
+        if (d > 41) return false;
         long m = 31L << ru.x - 2;
         int e = 0, H = G.H;
         for (int y = ru.y - 2, z = y + 5; y < z; y++) if (y >= 0 && y < H) e += Long.bitCount(Mem.bbE[y] & m);

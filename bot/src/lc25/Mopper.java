@@ -10,6 +10,7 @@ public class Mopper {
         G.prof();
         // lc25eh health: as soldiers, a first turn short of bytecodes ends here (the rest ran a round late on old sensing)
         if (G.round == G.spawnRound && Clock.getBytecodesLeft() < 4000) { G.why("wait", null, "spawn turn short of bytecodes"); return; }
+        if (Jobs.job != Plan.REFILL && Mem.nEnemyUnits == 0 && G.rc.getPaint() < 70) Unit.topUp(true);   // lc25
         MapLocation t = Jobs.tgt;
         MapLocation focus = Jobs.job == Plan.CLEAN ? t : null;
         boolean acted = Micro.mop(focus);
@@ -34,7 +35,7 @@ public class Mopper {
         if (w != null && G.here.distanceSquaredTo(w) <= 2) Unit.settle(w, 2);
         // lc25du: next to a tower with paint to spare, fill up with the action left (the champion's moppers draw 19 times
         // a game, 90% at paint towers; ours 13, 12.7 a game starve within 4 tiles of a tower holding 54 on average)
-        if (Jobs.job != Plan.REFILL && Clock.getBytecodesLeft() > 1500) Unit.topUp();
+        if (Jobs.job != Plan.REFILL && Clock.getBytecodesLeft() > 1500) Unit.topUp(false);   // lc25
         Unit.standOff();   // lc25dq health check 3
         G.prof();
         Comms.unitReport();

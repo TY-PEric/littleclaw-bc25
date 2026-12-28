@@ -633,7 +633,9 @@ public class Nav {
                 my = dirTo(dx, dy);
                 if (dx < -1 || dx > 1 || dy < -1 || dy > 1) jam = false;
             }
-            RobotInfo q = G.rc.senseRobotAtLocation(new MapLocation(x, y));
+            MapLocation ml = new MapLocation(x, y);   // lc25
+            if (!G.rc.canSenseLocation(ml)) break;
+            RobotInfo q = G.rc.senseRobotAtLocation(ml);
             if (q == null) {
                 jam = false;
                 continue;

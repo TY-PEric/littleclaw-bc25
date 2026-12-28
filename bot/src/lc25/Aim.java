@@ -288,7 +288,6 @@ public class Aim {
         if (!G.rc.canAttack(c)) return;
         G.rc.attack(c, false);
         Jobs.progress();
-        Splasher.ftNear = 0;
         goal = null;
         // the scan of the next turn reads them again
         long m = ~(x > 0 ? 7L << x - 1 : 3L);
