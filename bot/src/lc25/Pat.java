@@ -2,7 +2,7 @@ package lc25;
 
 import battlecode.common.*;
 
-/** Patterns without paid marks (lc25). markTowerPattern and markResourcePattern cost 25 paint each: against the
+/** Patterns without paid marks (lc25el). markTowerPattern and markResourcePattern cost 25 paint each: against the
  *  champion on big maps lc25ei paid for 11.5 tower and 7.3 resource pattern markings a game by round 200, a tenth of its
  *  soldiers' paint; the champion and Kragle pay for none. It also cost time: a soldier walked to within r2 2 to mark
  *  before it painted, and of the free ruins seen first by one of our soldiers 22% had our first tile within 3 rounds, of
@@ -60,6 +60,7 @@ public class Pat {
     /** look at pattern pat around (x, y) by memory, on the tiles of area (RING for towers, FULL for resource patterns) */
     static void look(int x, int y, int pat, int area) {
         x -= 2;
+        first = 0;
         int s = win(Mem.bbS, x, y), p = win(Mem.bbP, x, y), b = win(Mem.bbBad, x, y) & area;
         en = b == 0 ? 0 : win(Mem.bbE, x, y) & area;
         unk = b & ~en;
@@ -78,34 +79,33 @@ public class Pat {
     static int[] typ = new int[Mem.MAXR], typR = new int[Mem.MAXR];
     static final int TYPE_KEEP = 40;   // rounds my own choice stands while nothing is painted yet
 
-    /** the tower type our paint in a window says (s secondary, p primary), or -1 while it does not tell. mine: my own choice
-     *  (-1 none), kept on a tie of the first tiles; later every soldier uses the same rule, so two that began with
-     *  different types agree by the fourth tile. Tiles painted as plain ground fit no type well: then nothing is told
-     *  until 12 tiles lie. */
-    static int read(int s, int p, int mine) {
-        int n = Integer.bitCount(s | p);
-        if (n == 0) return -1;
-        int a = Integer.bitCount(s & PAINT | p & ~PAINT), b = Integer.bitCount(s & MONEY | p & ~MONEY),
-                d = Integer.bitCount(s & DEF | p & ~DEF);
+    /** lc25: the tiles only one type paints in the secondary colour: the corners (paint tower), the eight beside the
+     *  corners (money), the four next to the ruin (defense) */
+    static final int[] ONLY = {PAINT & ~MONEY & ~DEF & RING, MONEY & ~PAINT & ~DEF & RING, DEF & ~PAINT & ~MONEY & RING};
+    static int lead;    // by how many of those tiles the type last read leads
+    static int first;   // tiles that would tell the type of the tower going up, while none of them lies
+
+    /** the tower type our secondary paint in a window says, or -1 while it does not tell. mine: my own choice (-1 none),
+     *  kept unless another type leads it by two tiles. lc25: only tiles that belong to one type count. Many maps start
+     *  with our primary paint round the first ruins, and a paint tower has 16 primary tiles of 24, a money tower 8: lc25el
+     *  counted every right tile, took such ruins for paint towers going up and built paint or defense towers among its
+     *  first four in 19 of 52 big and medium maps against the champion (won 5 of them, 22 of the other 33). */
+    static int read(int s, int mine) {
+        int a = Integer.bitCount(s & ONLY[0]), b = Integer.bitCount(s & ONLY[1]), d = Integer.bitCount(s & ONLY[2]);
         int t = 1, best = b, next = a;
         if (a > b) { t = 0; best = a; next = b; }
         if (d > best) { next = best; best = d; t = 2; }
         else if (d > next) next = d;
-        if (best * 5 < n * 4 && best - next < 3 && n < 12) return -1;
-        if (n < 4 && mine >= 0 && mine != t && (mine == 0 ? a : (mine == 1 ? b : d)) == best) return mine;
-        return t;
+        lead = best - next;
+        if (mine >= 0 && best - (mine == 0 ? a : (mine == 1 ? b : d)) < 2) t = mine;
+        else if (lead == 0) return -1;
+        return t == 0 && a < 3 && G.rc.getNumberTowers() < Plan.PAINT_FROM ? -1 : t;   // the first new towers are money
     }
 
-    /** the type I build at free ruin s: what our paint there says once four tiles lie or a teammate is at it, else my own
-     *  choice, made now if I have none */
+    /** the type I build at free ruin s: my own choice unless our paint there says another, else the plan's */
     static int typeFor(int s, MapLocation ru) {
-        int mine = typ[s] - 1, n = Mem.stN[s], t = -1;
-        if (n > 0 && (n >= 4 || mine >= 0 || Unit.soldiersNear(ru, 8) > (G.here.distanceSquaredTo(ru) <= 8 ? 1 : 0)))
-            t = read(win(Mem.bbS, ru.x - 2, ru.y), win(Mem.bbP, ru.x - 2, ru.y), mine);
-        if (t < 0) {
-            if (mine >= 0 && G.round - typR[s] <= TYPE_KEEP) return mine;
-            t = Mem.typeCode(Plan.towerType(G.rc.getNumberTowers(), ru));
-        }
+        int mine = G.round - typR[s] <= TYPE_KEEP ? typ[s] - 1 : -1, sw = win(Mem.bbS, ru.x - 2, ru.y), t = read(sw, mine);
+        if (t < 0) t = Mem.typeCode(Plan.towerType(G.rc.getNumberTowers(), ru));
         typ[s] = t + 1;
         typR[s] = G.round;
         return t;
@@ -114,7 +114,7 @@ public class Pat {
     /** the type a passing soldier paints for at free ruin s */
     static int typeOf(int s) {
         if (Mem.stN[s] > 0 && Mem.stT[s] >= 0) return Mem.stT[s];
-        return typ[s] > 0 ? typ[s] - 1 : Plan.expectType();
+        return typ[s] > 0 && G.round - typR[s] <= TYPE_KEEP ? typ[s] - 1 : Plan.expectType();
     }
 
     // ---------------- resource patterns ----------------
@@ -157,6 +157,27 @@ public class Pat {
         int y1 = y + 2 < G.H ? y + 2 : G.H - 1;
         for (int yy = y > 2 ? y - 2 : 0; yy <= y1; yy++) if ((bk[yy] & m) != 0) return true;
         return false;
+    }
+
+    /** [dx + 4]: the columns of a window that a 5x5 whose centre is dx columns to the right shares with it */
+    static final int[] COLS = {1082401, 3247203, 7576807, 16236015, FULL, 32472030, 30307228, 25977624, 17318416};
+
+    /** lc25: the tiles of the 5x5 around (x, y) that pattern pat wants in another colour than an active resource pattern
+     *  of ours lying over them. lc25el broke 48 of its own finished patterns a big-map game (the champion 18): two
+     *  patterns overlapped, the one short of a tile was "begun", so every soldier passing by painted that tile and broke
+     *  the other; each round of it cost 200 chips and the 50 rounds a pattern waits before it pays. */
+    static int held(int x, int y, int pat) {
+        long[] bc = Mem.bbC;
+        int w = 0, y1 = y + 4 < G.H ? y + 4 : G.H - 1;
+        for (int yy = y > 4 ? y - 4 : 0; yy <= y1; yy++) {
+            long r = bc[yy];
+            if (r == 0) continue;
+            for (int m = (int) (x >= 4 ? r >>> (x - 4) : r << (4 - x)) & 511; m != 0; m &= m - 1) {
+                int k = Integer.numberOfTrailingZeros(m), sh = 5 * (yy - y) + k - 4;
+                w |= COLS[k] & (sh >= 0 ? (FULL << sh) & ((SRP << sh) ^ pat) : (FULL >> -sh) & ((SRP >> -sh) ^ pat));
+            }
+        }
+        return w;
     }
 
     static final int[] ROWS = {1, 33, 1057, 33825, 1082401, 1082400, 1082368, 1081344, 1048576};   // [dy + 4]: bit 5 r for the rows r both share

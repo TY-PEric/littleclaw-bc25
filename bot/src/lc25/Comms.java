@@ -5,7 +5,7 @@ import battlecode.common.*;
 /** Messages: [type 4][x 6][y 6][data 16]. Mechanics only: encoding, sending, receiving, relaying.
  *  What to report first comes from Plan.reportPri.
  *  RUIN: data = (round & 2047)<<5 | dirty<<4 | owner<<2 | towerType.  SYM: data = mask.
- *  CLAIM (lc25): data = round<<5 | steps/2 (31: given up): a soldier of ours goes to build on this free ruin.
+ *  CLAIM (lc25el): data = round<<5 | steps/2 (31: given up): a soldier of ours goes to build on this free ruin.
  *  Units report to an ally tower in range; when they reach a different tower they report everything again,
  *  so facts travel between towers that cannot hear each other. Towers pass facts to units in range and
  *  broadcast one fact a turn to other towers. */
@@ -119,7 +119,7 @@ public class Comms {
     }
 
     static void read() throws GameActionException {
-        // lc25: a message stays readable for 5 rounds and was applied again every turn; only those since my last turn
+        // lc25el: a message stays readable for 5 rounds and was applied again every turn; only those since my last turn
         Message[] ms = G.rc.readMessages(-1);
         nRp = 0;
         for (int k = ms.length; --k >= 0; ) {
@@ -177,7 +177,7 @@ public class Comms {
     static MapLocation lastTower;
 
     /** a unit: report one fact to an ally tower in range (one message per turn) */
-    // lc25: on big maps at round 100 the team had seen 48 of the 144 cells and the average tower knew of 14: with two
+    // lc25el: on big maps at round 100 the team had seen 48 of the 144 cells and the average tower knew of 14: with two
     // towers in reach only the first in the list was tried, connected by paint or not; every other tower counted as one
     // that knows nothing; and the seen cells went out word by word from the first, not the one with the most news
     static void unitReport() throws GameActionException {
@@ -192,7 +192,7 @@ public class Comms {
         }
         int cl = G.type == UnitType.SOLDIER && bc >= 1200 ? claimOut(tw) : 0;
         if (tw == null) return;
-        if (cl == 0 && G.BIG) {   // lc25: the sector I go to look at
+        if (cl == 0 && G.BIG) {   // lc25el: the sector I go to look at
             cl = Scout.claimOut();
             if (cl != 0) Scout.tell = false;
         }
@@ -218,7 +218,7 @@ public class Comms {
             for (int s = Mem.nRuin; --s >= 0; ) {
                 if (Mem.changed[s] > Mem.sentAt[s]) {
                     int pr = Plan.reportPri(Mem.owner[s], Mem.dirty[s]);
-                    if (G.round - Mem.changed[s] <= Plan.NEWS) pr = 4;   // lc25: news first, newest first
+                    if (G.round - Mem.changed[s] <= Plan.NEWS) pr = 4;   // lc25el: news first, newest first
                     if (pr > best || (pr == best && Mem.changed[s] > bestR)) { best = pr; bestR = Mem.changed[s]; slot = s; }
                 }
             }
@@ -257,12 +257,12 @@ public class Comms {
     static int rot;
     static int newId = -1, newRound = -10;   // v1.12 towers: the unit this tower built last
     static int[] freeS = new int[Mem.MAXR];
-    static int[] newsS = new int[12], nearS = new int[5];   // lc25: facts changed lately; the nearest free ruins
+    static int[] newsS = new int[12], nearS = new int[5];   // lc25el: facts changed lately; the nearest free ruins
     static int nNews, nNear;
-    static int[] inReach = new int[24], wasReach = new int[24];   // lc25: units in reach last turn
+    static int[] inReach = new int[24], wasReach = new int[24];   // lc25el: units in reach last turn
     static int nReach;
 
-    /** lc25: a tower's next piece of news not yet broadcast by it (the newest change of a ruin, or claim), or 0: each
+    /** lc25el: a tower's next piece of news not yet broadcast by it (the newest change of a ruin, or claim), or 0: each
      *  tower repeats a change once, so it runs through the towers in reach (r2 80) in a round a hop. Before, 3 facts a turn
      *  in rotation over all: a new tower was news to its neighbour after 6 rounds on average, 12 a hop */
     static int castNews() {
@@ -280,7 +280,7 @@ public class Comms {
         return ruinMsg(bs);
     }
 
-    /** lc25: a sector claim or seen cells not yet broadcast by this tower, or 0 */
+    /** lc25el: a sector claim or seen cells not yet broadcast by this tower, or 0 */
     static int mapNews() {
         int g = Scout.news;
         if (g != 0) {
@@ -324,7 +324,7 @@ public class Comms {
         // v1.12 towers: a tower may send 20 messages a turn and gave each unit one, so our soldiers knew 2-8 of Mirage's
         // 22 ruins at r150 while the team had seen 87% of our half's by r100. Now up to 3 facts per unit a turn, 8 to
         // the unit this tower just built, and 3 broadcasts to towers in r2 80.
-        // lc25: the map words: seen cells, then who sweeps which sector; all of them to a new unit on its second turn, two a
+        // lc25el: the map words: seen cells, then who sweeps which sector; all of them to a new unit on its second turn, two a
         // turn (on top of its facts) to the soldiers and moppers in reach
         int nMap = G.BIG ? Mem.NW + ((Scout.NS + 3) >> 2) : 0, nIn = 0;
         int[] was = inReach, now = wasReach;   // the units in reach last turn / this turn
@@ -338,7 +338,7 @@ public class Comms {
             boolean fresh = r.ID == newId && G.round - newRound <= 2, came = nMap > 0 && r.type != UnitType.SPLASHER;
             if (came) for (int q = nWas; --q >= 0; ) if (was[q] == r.ID) { came = false; break; }
             if (nIn < 24) now[nIn++] = r.ID;
-            for (int q = nRp; --q >= 0; ) if (rpId[q] == r.ID) {   // lc25: "somebody has it" / "a tower stands there"
+            for (int q = nRp; --q >= 0; ) if (rpId[q] == r.ID) {   // lc25el: "somebody has it" / "a tower stands there"
                 int s = rpS[q];
                 G.rc.sendMessage(r.location, Mem.owner[s] != 0 ? ruinMsg(s) : claimMsg(s));
                 sent++;
@@ -358,7 +358,7 @@ public class Comms {
                     if (msg == 0) continue;
                 } else if (j == words && ((G.round + r.ID) & 7) == 0) msg = symMsg();
                 else {
-                    // lc25: a new unit hears the nearest free ruins first; the others, every other fact, what changed lately
+                    // lc25el: a new unit hears the nearest free ruins first; the others, every other fact, what changed lately
                     int q = rot * 7 + r.ID + j, s;
                     if (fresh && j - words < nNear) s = nearS[j - words];
                     else if (nf > 0 && (j & 1) == 0) s = freeS[q % nf];
@@ -374,7 +374,7 @@ public class Comms {
         wasReach = was;
         nReach = nIn;
         rot++;
-        // lc25: news first: ruins and claims, then sector claims, then seen cells this tower has not passed on yet
+        // lc25el: news first: ruins and claims, then sector claims, then seen cells this tower has not passed on yet
         boolean ruinNews = true;
         int mapNews = G.BIG ? 3 : 0;
         for (int j = 0; j < 3 + (3 - mapNews) && G.rc.canBroadcastMessage() && Clock.getBytecodesLeft() > 1500; j++) {

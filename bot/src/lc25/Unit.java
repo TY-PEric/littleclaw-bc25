@@ -7,7 +7,7 @@ public class Unit {
     static void start(String role) throws GameActionException {
         G.role = role;
         G.prof();
-        // lc25: whole vision every turn (Mem.scan's fast path; before, every other turn and at a ruin), r2 8 on the first
+        // lc25el: whole vision every turn (Mem.scan's fast path; before, every other turn and at a ruin), r2 8 on the first
         G.fullScan = G.round != G.spawnRound;
         Mem.scan(G.fullScan ? -1 : 8);
         G.prof();

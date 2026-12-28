@@ -168,10 +168,10 @@ public class Plan {
      *  half: 0.83 ruins a game had our paint and nobody on them) */
     static final int STARTED_NEARER = 6;
 
-    /** lc25 claims: rounds a claimed ruin stays taken past the claimant's arrival (walk back for paint included), for
+    /** lc25el claims: rounds a claimed ruin stays taken past the claimant's arrival (walk back for paint included), for
      *  soldiers that do not see it; a soldier that would be there CLAIM_FIRST rounds sooner takes it anyway */
     static final int CLAIM_WORK = 45, CLAIM_FIRST = 8;
-    /** lc25: a ruin fact that changed in the last NEWS rounds is told before the older ones (a new tower of ours had the
+    /** lc25el: a ruin fact that changed in the last NEWS rounds is told before the older ones (a new tower of ours had the
      *  lowest priority, so towers out of reach of its broadcast went on sending new soldiers there) */
     static final int NEWS = 40;
 
@@ -272,7 +272,7 @@ public class Plan {
 
     static boolean danger(MapLocation ru) {
         if (Mem.nEnemyUnits >= DANGER_UNITS) return true;
-        int n = 0, sh = ru.x - 4;   // lc25: by the bit rows, 250 bytecodes in place of 2000
+        int n = 0, sh = ru.x - 4;   // lc25el: by the bit rows, 250 bytecodes in place of 2000
         for (int y = ru.y > 4 ? ru.y - 4 : 0, y1 = ru.y + 4 < G.H ? ru.y + 4 : G.H - 1; y <= y1; y++) {
             long r = Mem.bbE[y];
             if (r != 0) n += Integer.bitCount((int) (sh >= 0 ? r >>> sh : r << -sh) & Mem.VIS[y - ru.y + 4]);
@@ -320,8 +320,9 @@ public class Plan {
      *  5-8 came out money or defense (lc25cc vs the champion: 1 new paint tower in 24 games by tower 7, the champion 12)
      *  and we had 1.8 paint towers at round 200 against 3.8. Each paint tower also takes 3 more a round per pattern. */
     static boolean paintNext(int n, int money, int paintT) {
-        return n >= 6 && 3 * paintT < 2 * money;
+        return n >= PAINT_FROM && 3 * paintT < 2 * money;
     }
+    static final int PAINT_FROM = 6;   // towers standing before the first new paint tower
 
     /** lc25da: the pattern an empty tile in a free ruin's 5x5 is painted for ahead of marking (the next tower's type
      *  without the danger and front checks, which read 69 tiles); cached for the round */
@@ -354,11 +355,11 @@ public class Plan {
     /** lc25ek build economy: from this round a soldier without a tower job looks for pattern sites anywhere within
      *  SRP_REACH (off the 4-grid within SRP_REACH_OFF), over our money towers' rings too; SRP_PAIR: at most this many other soldiers of ours at a site */
     static final int SRP_FREE_ROUND = 40, SRP_REACH = 10, SRP_REACH_OFF = 8, SRP_PAIR = 1;
-    /** lc25: a pattern begun by one of ours (centre marked) counts as SRP_BEGUN steps nearer; after a search that found
+    /** lc25el: a pattern begun by one of ours (centre marked) counts as SRP_BEGUN steps nearer; after a search that found
      *  nothing the soldier rests SRP_REST rounds or 3 steps */
     static final int SRP_BEGUN = 4, SRP_REST = 8;
 
-    /** lc25 ground paint waits. Both sides hand their soldiers the same paint by round 200 and get as many soldier turns
+    /** lc25el ground paint waits. Both sides hand their soldiers the same paint by round 200 and get as many soldier turns
      *  out of it, but on big maps in rounds 61-200 ours put 232 paint actions on plain ground against the champion's 119,
      *  moved on 39% of their turns in r61-100 (champion 82%) and had seen 36% of the map by r100 (50%): of 7.6 free clean
      *  ruins on our half with nobody on them, 6.4 had never been in any unit's sight. A ground tile brings nothing back; a

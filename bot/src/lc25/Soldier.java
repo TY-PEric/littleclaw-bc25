@@ -109,7 +109,7 @@ public class Soldier {
     }
 
     // ---------------- patterns ----------------
-    /** lc25: paint a pattern on the walk: every turn the tile ahead on the 5x5's border, then the step onto it, so
+    /** lc25el: paint a pattern on the walk: every turn the tile ahead on the 5x5's border, then the step onto it, so
      *  the unit ends every turn on our paint (no loss) and its sight goes round. The champion moved in 98-99% of
      *  the turns it painted at a free ruin and saw 236 new tiles a game that way before round 60 and 191 in rounds
      *  61-200; we stood still in 87% of ours and saw 59 and 71. inner: keep to the inner tiles (completing a tower needs
@@ -141,7 +141,8 @@ public class Soldier {
                 oy = G.here.y - ry;
             }
         }
-        if (canP && step >= 0 && (Pat.wrong & bit) != 0 && put(rx, ry, bit)) { canP = false; did = true; }
+        // lc25: the first tile tells the type (Pat.first)
+        if (canP && step >= 0 && (Pat.wrong & bit) != 0 && (Pat.first == 0 || (Pat.first & bit) != 0) && put(rx, ry, bit)) { canP = false; did = true; }
         if (canP && paintNear(ru, ox + (step < 0 ? 0 : Nav.DX[step]), oy + (step < 0 ? 0 : Nav.DY[step]))) { canP = false; did = true; }
         if (step >= 0) Nav.move(Nav.DIR[step]);
         if (canP && paintNear(ru, G.here.x - rx, G.here.y - ry)) did = true;
@@ -151,6 +152,7 @@ public class Soldier {
     /** paint the wrong tile of the 5x5 nearest to offset (px, py) from its centre among those in reach now */
     static boolean paintNear(MapLocation ru, int px, int py) throws GameActionException {
         int m = Pat.wrong & Pat.disc(Pat.HW9, 3, ru.x - G.here.x, ru.y - G.here.y);
+        if ((m & Pat.first) != 0) m &= Pat.first;
         return m != 0 && put(ru.x, ru.y, Pat.nearest(m, px, py));
     }
 
@@ -212,7 +214,7 @@ public class Soldier {
         return true;
     }
 
-    /** lc25: no paid marking: within reach of the 5x5 (5 steps) the type is settled (Pat.typeFor: what our paint there
+    /** lc25el: no paid marking: within reach of the 5x5 (5 steps) the type is settled (Pat.typeFor: what our paint there
      *  says, else my choice) and the first tile goes down; the walk round the ruin paints the rest */
     static void buildTower(MapLocation ru) throws GameActionException {
         int s = Mem.slotAt(ru), d0 = G.cheb(G.here, ru);
@@ -227,13 +229,18 @@ public class Soldier {
         }
         int tt = Pat.typeFor(s, ru);
         Pat.look(ru.x, ru.y, Pat.OF[tt], Pat.RING);
+        if ((Pat.win(Mem.bbS, ru.x - 2, ru.y) & Pat.ONLY[tt]) == 0) Pat.first = Pat.ONLY[tt];
         int enemy = Integer.bitCount(Pat.en);
         if (enemy == 0 && Pat.unk == 0) Mem.setDirty(s, 0, G.round);
         else if (enemy > 0) Mem.setDirty(s, 1, G.round);   // v1.12 towers: post it now, a mopper comes while I paint the rest
+        // lc25: tiles an active resource pattern of ours wants in the other colour: last, and only once the chips are there
+        int held = Pat.wrong & Pat.held(ru.x, ru.y, Pat.OF[tt]);
+        if (held != 0 && Pat.wrong == held && G.rc.getMoney() >= 1000) held = 0;
+        Pat.wrong &= ~held;
         if (Pat.wrong != 0) {
             int left = Integer.bitCount(Pat.wrong);
             if (!paintRound(ru, left <= 2) && G.here.distanceSquaredTo(ru) > 8 && outOfReach(ru, s)) return;
-            left = Integer.bitCount(Pat.wrong);
+            left = Integer.bitCount(Pat.wrong | held);
             noteLeft(ru, enemy == 0 ? left : 999);
             G.why("tower", ru, "paint " + left + " left" + (enemy > 0 ? ", enemy " + enemy : "") + (G.DEV ? " t" + tt : ""));
             if (left > 0 || enemy > 0 || Pat.unk != 0) return;   // else complete it this turn
@@ -299,7 +306,7 @@ public class Soldier {
     static int nNearOwn;
     static int[] SRP_ROW;                       // [dy+2]: bit dx+2 set = secondary colour
     static final int[] POP5 = {0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4, 1, 2, 2, 3, 2, 3, 3, 4, 2, 3, 3, 4, 3, 4, 4, 5};
-    // lc25: a search that found nothing is not run again for SRP_REST rounds unless the unit is 3+ steps away from there
+    // lc25el: a search that found nothing is not run again for SRP_REST rounds unless the unit is 3+ steps away from there
     static int restAt = -100, restX, restY;
     static final long GRIDX = 0x4444444444444444L;   // bits x with x % 4 == 2
     static final int SRP_EVALS = 24;                 // off-grid centres scored per search at most
@@ -340,7 +347,7 @@ public class Soldier {
         srpBest = null;
         srpBestScore = 1 << 30;
         int x0 = h.x - R, y0 = h.y - R;
-        // lc25: patterns begun by one of ours first (centre marked, not active): the paint is in already
+        // lc25el: patterns begun by one of ours first (centre marked, not active): the paint is in already
         long[] bK = Mem.bbK, bC = Mem.bbC;
         long xs = (-1L >>> (63 - Math.min(w - 3, h.x + R))) & (-1L << Math.max(2, x0));
         for (int cy = Math.max(2, y0), y1 = Math.min(hh - 3, h.y + R); cy <= y1; cy++) {
@@ -443,7 +450,7 @@ public class Soldier {
             if (Mem.ttype[k] == 1 && !ringOk(k, c)) return;
         }
         if (srpSkip[cy * G.W + cx] > G.round || ((Mem.bbC[cy] >>> cx) & 1) != 0 || !frontOk(c)) return;
-        // lc25db: another pattern of ours, begun or done, that disagrees with this one on a shared tile. lc25: by the
+        // lc25db: another pattern of ours, begun or done, that disagrees with this one on a shared tile. lc25el: by the
         // marks on their centres, which every scan reads
         if (Pat.clash(cx, cy, good)) return;
         if (srpFree) {   // lc25ek: at most SRP_PAIR other soldiers of ours at a site
@@ -498,7 +505,7 @@ public class Soldier {
         return true;
     }
 
-    /** lc25: no paid marking. The centre is painted first and marked (free: it claims the site for every unit of ours that
+    /** lc25el: no paid marking. The centre is painted first and marked (free: it claims the site for every unit of ours that
      *  sees it, and tells ring repair and passing soldiers what the 25 tiles are for), then the walk round it paints the
      *  rest; 200 chips finish it. A pattern of ours that disagrees with this one and is further along has the right of
      *  way */
@@ -516,7 +523,7 @@ public class Soldier {
         if (Pat.en != 0) { skipSrp(c, 100); Jobs.set(Plan.EXPLORE, null, "srp has enemy paint"); return; }
         if (Pat.unk != 0 && Pat.win(Mem.bbWall, x - 2, y) != 0) { skipSrp(c, 400); Jobs.set(Plan.EXPLORE, null, "srp blocked"); return; }
         int left = Integer.bitCount(Pat.wrong);
-        if (Pat.unk == 0 && Pat.clash(x, y, 25 - left)) {
+        if (Pat.held(x, y, Pat.SRP) != 0 || (Pat.unk == 0 && Pat.clash(x, y, 25 - left))) {
             skipSrp(c, Plan.SRP_SKIP);
             if ((Mem.bbK[y] & bit) != 0 && G.rc.canRemoveMark(c)) { G.rc.removeMark(c); unmark(x, y); }
             Jobs.set(Plan.EXPLORE, null, "srp clashes with a pattern");

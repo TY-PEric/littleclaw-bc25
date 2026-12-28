@@ -25,7 +25,7 @@ public class Mem {
     static MapLocation ringSite;               // v1.9 supply, step 3: a level-2 ally money tower whose ring is unfinished
     static int ringSeen;                       // round ringSite was last checked
     static int[] noRb = new int[MAXR];         // v1.9 supply: ally tower is no rebuild target until then (level 2+: never)
-    // lc25 claims: a soldier on a tower job tells the towers it passes which free ruin it goes to; they pass it on.
+    // lc25el claims: a soldier on a tower job tells the towers it passes which free ruin it goes to; they pass it on.
     // lc25ek against the champion on big maps (to round 200, a game): 18 of the 44 tower trips ended with nothing painted
     // because another soldier's tower stood there by then (172 turns of 677); before 15 of them a tower in reach of the
     // soldier could have known that somebody was on it. Here: the round of the newest claim, its steps / 2 (31: given
@@ -71,13 +71,13 @@ public class Mem {
     static int towerVer;                  // lc25cc: count of ruins whose owner changed in memory (Jobs.noWay retries on news)
     static int wallVer;                   // lc25be: count of walls and ruins learnt (the pathing re-checks its path on a change)
     static long[] bbWall;                 // lc25be: walls and ruins (never change back), for the pathing's local BFS
-    static long[] bbR;                    // lc25: ruins (tower or not)
-    // lc25: the centres of our resource patterns, begun or done: tiles of our secondary paint that carry our mark (free;
+    static long[] bbR;                    // lc25el: ruins (tower or not)
+    // lc25el: the centres of our resource patterns, begun or done: tiles of our secondary paint that carry our mark (free;
     // Soldier.buildSrp puts it there), and those of them that are active, as last seen
     static long[] bbK, bbC;
-    // lc25: free ruins, as last seen: our tiles on the 5x5 and the tower type they say (Pat.read; -1: it does not tell);
+    // lc25el: free ruins, as last seen: our tiles on the 5x5 and the tower type they say (Pat.read; -1: it does not tell);
     // the slots of the free ruins in sight this turn
-    static int[] stN = new int[MAXR], stT = new int[MAXR], frS = new int[16];
+    static int[] stN = new int[MAXR], stT = new int[MAXR], stL = new int[MAXR], frS = new int[16];
     static int nFr;
 
     /** v1.13c: only the boards whose bit changes (rewriting all six cost about 80 bytecodes a tile: a new soldier's first
@@ -106,9 +106,9 @@ public class Mem {
     // towers. Cell c = cy * CW + cx is bit c % 24 of word c / 24 (a message carries one word).
     static int CW, CH, NC, NW;
     static int[] cellSeen = new int[6], cellSent = new int[6];
-    static int[] cellCast = new int[6];   // lc25: towers: what they have broadcast of it
-    static int[] cellMine = new int[6];   // lc25: seen by me and not told to any tower yet
-    static int[] cellAt = new int[6];     // lc25: round the word last grew
+    static int[] cellCast = new int[6];   // lc25el: towers: what they have broadcast of it
+    static int[] cellMine = new int[6];   // lc25el: seen by me and not told to any tower yet
+    static int[] cellAt = new int[6];     // lc25el: round the word last grew
     static int[] cellSkip;            // this unit: cell -> round until it does not scout it again (could not get there)
 
     static void init() throws GameActionException {
@@ -128,7 +128,7 @@ public class Mem {
         PAT_MONEY = GameConstants.MONEY_TOWER_PATTERN;
         PAT_DEF = GameConstants.DEFENSE_TOWER_PATTERN;
         PAT_SRP = GameConstants.RESOURCE_PATTERN;
-        if (G.BIG) Scout.init();   // lc25
+        if (G.BIG) Scout.init();   // lc25el
     }
     /** v1.13 economy: the resource pattern tiles the plane with period 4; a centre on x%4==2, y%4==2 needs tile (x, y)
      *  to be secondary exactly when bit ((x+2)&3)*4 + ((y+2)&3) of LAT is 1. GameConstants.RESOURCE_PATTERN (28873275)
@@ -154,7 +154,7 @@ public class Mem {
     static int scanRound = -1, scanR2;
 
     /** read every tile in sight (r2 < 0) or within r2 8; note ruins, symmetry, our patterns' centres.
-     *  lc25: the engine lists the tiles column by column (x, then y, both rising), so a tile's place follows from its
+     *  lc25el: the engine lists the tiles column by column (x, then y, both rising), so a tile's place follows from its
      *  index, and a tile that has not changed costs about 32 bytecodes (before: 85-90 for each of the 69: 6200 of a
      *  soldier's 17500, so every other turn read r2 8 only). Our marks are read on our secondary paint only: they stand on
      *  the centres of resource patterns. */
@@ -323,7 +323,7 @@ public class Mem {
         if (s < 0 || rnd < info[s]) return;
         int d = ow != 0 ? 0 : dirty[s];
         if (owner[s] != ow || ttype[s] != tt || dirty[s] != d || info[s] == 0) changed[s] = rnd;
-        if (owner[s] != ow) { towerVer++; stN[s] = 0; }
+        if (owner[s] != ow) { towerVer++; stN[s] = stL[s] = 0; }
         if (ow != 0) clEnd[s] = 0;
         owner[s] = ow;
         ttype[s] = tt;
@@ -395,7 +395,7 @@ public class Mem {
             // the ruin was a tower or unknown before. Refreshing it on every sight made a mopper's newer "clean"
             // report look older than the soldier's stale flag, which then went on to the towers with a fresh round
             // (defensetower (17,46): clean from r23, no soldier took it before r211)
-            // lc25: by windows of the bit rows (Pat), about 450 bytecodes a ruin in place of 750
+            // lc25el: by windows of the bit rows (Pat), about 450 bytecodes a ruin in place of 750
             int x = l.x - 2, y = l.y, sw = Pat.win(bbS, x, y), pw = Pat.win(bbP, x, y), e = -1, o = 0;
             if (read) {
                 int rd = Pat.RING & (scanR2 == 20 ? Pat.disc(HW20, 4, l.x - h.x, y - h.y) : Pat.disc(HW8, 2, l.x - h.x, y - h.y));
@@ -409,7 +409,8 @@ public class Mem {
             if (e > 0) setDirty(s, 1, rnd);
             else if (e == 0) setDirty(s, 0, rnd);
             stN[s] = Integer.bitCount(sw | pw);
-            stT[s] = Pat.read(sw, pw, -1);
+            stT[s] = Pat.read(sw, -1);
+            stL[s] = stT[s] < 0 ? 0 : Pat.lead;   // lc25: two tiles that tell the type = a tower going up
             if (nFr < 16) frS[nFr++] = s;
             int d = h.distanceSquaredTo(l);
             if (blockedUntil[s] <= rnd && dirty[s] == 0 && d < bestR) { bestR = d; fr = l; }
@@ -635,14 +636,13 @@ public class Mem {
 
     /** lc25db: our free ruins already started, by type. A soldier starts on a ruin often 40-80 rounds before the tower
      *  stands (lc25da: towers 6-8 were marked with 2-5 towers standing, so the type rule saw a low count and gave money
-     *  towers). lc25: by our paint on the 5x5 as last seen (STARTED tiles or more), not by marks. */
+     *  towers). lc25el: by our paint on the 5x5 as last seen, not by marks; lc25: two tiles that tell its type. */
     static int plM, plP, plD;
-    static final int STARTED = 3;
 
     static void countPlanned(MapLocation except) {
         int m = 0, p = 0, d = 0;
         for (int s = nRuin; --s >= 0; ) {
-            if (stN[s] < STARTED || owner[s] != 0 || ruin[s].equals(except)) continue;
+            if (stL[s] < 2 || owner[s] != 0 || ruin[s].equals(except)) continue;
             int t = stT[s];
             if (t == 2) d++;
             else if (t == 0) p++;

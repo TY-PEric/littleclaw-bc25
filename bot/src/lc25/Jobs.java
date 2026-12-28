@@ -20,7 +20,7 @@ public class Jobs {
     static MapLocation bT;
     static String bWhy;
 
-    /** lc25 claims: the free ruin this soldier is committed to (a refill trip in between keeps it), or -1 */
+    /** lc25el claims: the free ruin this soldier is committed to (a refill trip in between keeps it), or -1 */
     static int claimSlot() {
         MapLocation t = job == Plan.TOWER ? tgt : (job == Plan.REFILL && resumeJob == Plan.TOWER ? resumeT : null);
         if (t == null) return -1;
@@ -190,7 +190,7 @@ public class Jobs {
             case Plan.TOWER: {
                 int s = Mem.slotAt(tgt);
                 if (s < 0 || Mem.owner[s] != 0) return "ruin taken";
-                if (Comms.lost == s) { Comms.lost = -1; return "another soldier has it"; }   // lc25 claims
+                if (Comms.lost == s) { Comms.lost = -1; return "another soldier has it"; }   // lc25el claims
                 // lc25dk (from lc25de): at 25 towers no pattern is accepted; the job comes back by itself once one of ours
                 // falls
                 if (G.rc.getNumberTowers() >= GameConstants.MAX_NUMBER_OF_TOWERS) return "tower cap";
@@ -264,7 +264,7 @@ public class Jobs {
                 if (fr == null) fr = Mem.knownFree;
                 if (fr != null) {
                     int n = Unit.soldiersNear(fr, 8) - (G.here.distanceSquaredTo(fr) <= 8 ? 1 : 0);
-                    int fs = Mem.slotAt(fr);   // lc25: not one somebody is on his way to (joining the one at work there is fine)
+                    int fs = Mem.slotAt(fr);   // lc25el: not one somebody is on his way to (joining the one at work there is fine)
                     if (n < 2 && (n > 0 || fs < 0 || Mem.clEnd[fs] <= r || !Mem.claimed(fs, fr, G.cheb(G.here, fr))))
                         consider(Plan.TOWER, fr, n, "free ruin");
                 }
@@ -272,7 +272,7 @@ public class Jobs {
         }
         boolean lean = Plan.lean();
         // lc25ek build economy: no search while a tower or pattern job is under way (it could not beat it anyway); off the
-        // 4-grid too and SRP_REACH away once SRP_FREE_ROUND is past. lc25: every turn (the scan costs half of what it
+        // 4-grid too and SRP_REACH away once SRP_FREE_ROUND is past. lc25el: every turn (the scan costs half of what it
         // did), but not again near a place where nothing was found (Soldier.rest)
         boolean busy = tgt != null && (job == Plan.TOWER || job == Plan.SRP);
         if (r > 30 && !lean && !busy && r != G.spawnRound && paint >= Plan.SRP_MIN_PAINT
@@ -286,7 +286,7 @@ public class Jobs {
             int s = Mem.slotAt(et);
             if (s >= 0 && Plan.attackOk(G.type, Mem.ttype[s], et)) consider(Plan.ATTACK, et, 0, "enemy tower");
         }
-        boolean ground = Plan.groundOk(paint);   // lc25
+        boolean ground = Plan.groundOk(paint);   // lc25el
         if (!lean && ground) consider(Plan.PAINT, Mem.nearestEmpty, 0, "empty tile");   // v1.10 opening: explore for ruins instead
         if (G.BIG && !lean && !busy && (G.id % 3 == 0 || !ground)) consider(Plan.SCOUT, Scout.target(true), 0, "unseen cell");
         // v1.9 supply, step 3: chips piling up and the level-two money tower at home has no ring: paint it, so the tower
@@ -320,8 +320,8 @@ public class Jobs {
                 if (open || Plan.theirHalf(l) || Pat.empties(l) == 0) continue;
                 e += Plan.CONTEST_FARTHER;
             }
-            // lc25dd: a ruin already started counts as STARTED_NEARER steps nearer (lc25: by our paint on it as last seen)
-            if (Mem.stN[s] >= Mem.STARTED) e -= Plan.STARTED_NEARER;
+            // lc25dd: a ruin already started counts as STARTED_NEARER steps nearer (lc25el: by our paint on it as last seen)
+            if (Mem.stL[s] >= 2) e -= Plan.STARTED_NEARER;
             if (e >= bd || (Mem.net > 0 && Nav.inTowerRange(l))) continue;
             boolean taken = false;
             for (int k = rs.length; --k >= 0; ) {
@@ -364,7 +364,7 @@ public class Jobs {
 
     static MapLocation exploreTarget() {
         MapLocation h = G.here;
-        // lc25: after the opening on big maps, by sector (Scout): my side first
+        // lc25el: after the opening on big maps, by sector (Scout): my side first
         if (G.BIG && !Plan.rushNow() && !Plan.lean()) {
             MapLocation sc = Scout.target(true);
             if (sc == null) sc = Scout.target(false);

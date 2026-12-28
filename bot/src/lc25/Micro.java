@@ -195,7 +195,7 @@ public class Micro {
     static long[] gE = new long[13], gM = new long[13], gS = new long[13], kp = new long[13];
     static MapLocation goal;
 
-    /** lc25: the tiles of rows hy - 6 .. hy + 6 that soldiers of ours are painting a pattern on: the 5x5 of started free
+    /** lc25el: the tiles of rows hy - 6 .. hy + 6 that soldiers of ours are painting a pattern on: the 5x5 of started free
      *  ruins in sight and of our resource patterns. A splash is all primary, so it does not help there and is not scored */
     static void keepRows() {
         long[] K = kp, bk = Mem.bbK;
@@ -344,7 +344,7 @@ public class Micro {
                 if ((v & 7) != Mem.ENEMY) continue;
                 int s = 1;
                 if (focus != null && Math.abs(x - focus.x) <= 2 && Math.abs(y - focus.y) <= 2) s = 20;
-                else {   // lc25: a pattern of ours is being painted there (keepRows)
+                else {   // lc25el: a pattern of ours is being painted there (keepRows)
                     if (!kept) { kept = true; keepRows(); }
                     if (((kp[dy + 6] >>> x) & 1) != 0) s = 10;
                 }
@@ -395,7 +395,7 @@ public class Micro {
     // ---------------- soldier painting ----------------
     static final int[] REACH7 = {8, 62, 62, 127, 62, 62, 8};   // rows -3 .. 3 of the disc r2 9, bit dx + 3
 
-    /** lc25: paint one tile in passing, by the bit rows and without marks: what a free ruin in reach still needs (its type
+    /** lc25el: paint one tile in passing, by the bit rows and without marks: what a free ruin in reach still needs (its type
      *  as our paint there says, else the one to come next; a single tile already keeps the enemy from finishing it without
      *  a mopper), then what a resource pattern begun by one of ours needs, then plain ground if it may (Plan.groundOk) */
     static void paintAny() throws GameActionException {
@@ -403,7 +403,7 @@ public class Micro {
         int hx = G.here.x, hy = G.here.y, sh = hx - 5, W = G.W, H = G.H;
         int y0 = hy > 5 ? hy - 5 : 0, y1 = hy + 5 < H ? hy + 5 : H - 1;
         long[] bR = Mem.bbR, bK = Mem.bbK, bC = Mem.bbC;
-        int bd = 99, bx = 0, by = 0, bt = 0;
+        int bd = 99, bx = 0, by = 0, bt = 0, bq = 0;
         for (int y = y0; y <= y1; y++) {
             long r = bR[y];
             if (r == 0) continue;
@@ -414,13 +414,17 @@ public class Micro {
                 if (d >= bd) continue;
                 int t = Pat.typeOf(s);
                 Pat.look(x, y, Pat.OF[t], Pat.RING);
-                if ((Pat.wrong & Pat.disc(Pat.HW9, 3, x - hx, y - hy)) == 0) continue;
-                bd = d; bx = x; by = y; bt = t;
+                int q = Pat.wrong & Pat.disc(Pat.HW9, 3, x - hx, y - hy);
+                if (q == 0) continue;
+                q &= ~Pat.held(x, y, Pat.OF[t]);   // lc25: the tiles of a finished pattern are the builder's, last
+                if (q == 0) continue;
+                if (Mem.stT[s] < 0 && (q & Pat.ONLY[t]) != 0) q &= Pat.ONLY[t];   // the first tile tells the type
+                bd = d; bx = x; by = y; bt = t; bq = q;
             }
         }
         if (bd < 99) {
-            Pat.look(bx, by, Pat.OF[bt], Pat.RING);
-            if (Soldier.dab(bx, by, Pat.nearest(Pat.wrong & Pat.disc(Pat.HW9, 3, bx - hx, by - hy), hx - bx, hy - by))) return;
+            Pat.sec = Pat.OF[bt];
+            if (Soldier.dab(bx, by, Pat.nearest(bq, hx - bx, hy - by))) return;
         }
         for (int y = y0; y <= y1; y++) {
             long r = bK[y] & ~bC[y];
@@ -430,10 +434,11 @@ public class Micro {
                 if (x < 2 || y < 2 || x + 2 >= W || y + 2 >= H) continue;
                 Pat.look(x, y, Pat.SRP, Pat.FULL);
                 int q = Pat.en != 0 ? 0 : Pat.wrong & Pat.disc(Pat.HW9, 3, x - hx, y - hy);
-                if (q != 0 && Soldier.dab(x, y, Pat.nearest(q, hx - x, hy - y))) return;
+                // lc25: not one that disagrees with an active pattern or one further along (Pat.held)
+                if (q != 0 && !Pat.clash(x, y, 25 - Integer.bitCount(Pat.wrong | Pat.unk)) && Soldier.dab(x, y, Pat.nearest(q, hx - x, hy - y))) return;
             }
         }
-        if (Plan.lean() || !Plan.groundOk(G.rc.getPaint())) return;   // v1.10 opening: pattern tiles only; lc25: plain ground waits
+        if (Plan.lean() || !Plan.groundOk(G.rc.getPaint())) return;   // v1.10 opening: pattern tiles only; lc25el: plain ground waits
         long full = W >= 64 ? -1L : (1L << W) - 1;
         long[] bB = Mem.bbBad, bP = Mem.bbP, bS = Mem.bbS;
         sh = hx - 3;

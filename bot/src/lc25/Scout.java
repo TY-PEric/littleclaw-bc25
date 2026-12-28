@@ -2,10 +2,10 @@ package lc25;
 
 import battlecode.common.*;
 
-/** Scouting (lc25): which unseen part of the map this unit looks at next. Facts (the 5x5 cells some unit of ours has
+/** Scouting (lc25el): which unseen part of the map this unit looks at next. Facts (the 5x5 cells some unit of ours has
  *  seen) stay in Mem; here the map is cut into sectors of 3x3 cells (15x15 tiles, at most 16), a unit sweeps one sector
  *  and tells the towers which.
- *  Why: on big maps (lc25 stage 2, rounds 61-200) 306 soldier turns a game went into scouting, 87% of them moving, and
+ *  Why: on big maps (lc25el stage 2, rounds 61-200) 306 soldier turns a game went into scouting, 87% of them moving, and
  *  uncovered 0.92 tiles a turn; 67% headed for a cell the team had seen already (38% a tower could have told, 29% nobody
  *  could know). A scout alone within 6 steps of a cell nobody had seen uncovered 5.0 a turn. Meanwhile 6 of the 16 ruins
  *  on our half had not been seen by round 100, and towers built = ruins seen - 3.3 on both sides. */
@@ -28,7 +28,7 @@ public class Scout {
     static final int[] POP = {0, 1, 1, 2, 1, 2, 2, 3}, LOW = {0, 0, 1, 0, 2, 0, 1, 0};
 
     // Cells somebody of ours must have seen, whatever this unit was told: within 8 tiles of a tower of ours (its builder
-    // walked round it), within 5 of a ruin we know (somebody stood within 4 of it). lc25, big maps, rounds 61-200: 71%
+    // walked round it), within 5 of a ruin we know (somebody stood within 4 of it). lc25el, big maps, rounds 61-200: 71%
     // of 387 scouting turns headed for a cell the team had seen; 45% of those cells lay within 8 of our towers and 49%
     // within 5 of a seen ruin, of the cells nobody had seen 5% and 11%
     static int[] inf = new int[12];
