@@ -218,7 +218,7 @@ public class Jobs {
         }
         if (!locked(job) || tgt == null) {
             // lc25eo: the tower I keep: no search for anything else while it holds (a turn short of bytecodes sent him exploring and back: 60 stints of 3 turns a game)
-            if (ty != UnitType.SOLDIER && G.round >= Plan.FRONT_FROM) {   // lc25: moppers too
+            if (ty != UnitType.SOLDIER && G.round >= Plan.FRONT_FROM) {   // fm1: moppers too
                 MapLocation f = Splasher.toFront();
                 if (f != null) { set(Plan.EXPLORE, f, "to the front"); return; }
             }
@@ -283,7 +283,7 @@ public class Jobs {
             case Plan.ATTACK: {
                 int s = Mem.slotAt(tgt);
                 if (s < 0 || Mem.owner[s] != 2) return "enemy tower gone";
-                if (Mem.ttype[s] == 2 && G.type == UnitType.SOLDIER && !Plan.rushNow()) return "a defense tower";   // lc25
+                if (Mem.ttype[s] == 2 && G.type == UnitType.SOLDIER && !Plan.rushNow()) return "a defense tower";   // fm1
                 if (G.rc.getHealth() < Plan.retreatHp(G.type)) return "low hp";
                 return null;
             }

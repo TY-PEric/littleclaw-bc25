@@ -121,10 +121,11 @@ public class Plan {
     static boolean threat() { return Mem.nEnemyUnits >= (TURTLE ? 1 : 3); }
 
     static final int THIN_BIG = 200, THIN_MID = 150;
+    static final int LATE_MOP = 6;       // pe1: late towers: at most one mopper in this many units
     static final int LATE_SOL = 5;       // so1: late towers make soldiers (2 units of 5) while fewer than this are in sight
     static final int STEP_FROM = 60;     // units born after this round step off at once
     static final int FAR_SKIP = 60;      // rounds a ruin or tower is left alone after I came no nearer to it, or found nothing to do there
-    static final int GUESS_FROM = 100, GUESS_OLD = 60;   // lc25: from this round the copies of our towers' ruins count as enemy towers
+    static final int GUESS_FROM = 100, GUESS_OLD = 60;   // fm1: from this round the copies of our towers' ruins count as enemy towers
     static final int FRONT_FROM = 100;   // a splasher without a job goes to the front from this round
     /** lc25eo: late units. A unit standing next to our own costs both a paint a turn, a fifth of all paint we put into units in rounds 200-300 (the
      *  champion an eighth), and nearly half of our soldiers have nothing to do by then: splashers, and the others only where few are about */
@@ -137,11 +138,13 @@ public class Plan {
             if (r.type == UnitType.SOLDIER) s++;
             else if (r.type == UnitType.MOPPER) m++;
         }
-        if ((Mem.nEnemyUnits > 0 || Mem.nEnemyPaint >= 4) && moppers * 3 <= spawned && m < 2) return UnitType.MOPPER;
+        // pe1: by now paint is short, not chips (no tower with 300 paint in 41-72% of the rounds with the chips for a unit). Moppers took 23% of the paint for 1.9 tiles
+        // a round; splashers turn an enemy tile into ours for a third of that. A mopper only where enemies are about and none of ours is, one unit of LATE_MOP at most
+        if ((Mem.nEnemyUnits > 0 || Mem.nEnemyPaint >= 4) && moppers * LATE_MOP <= spawned && m < 1) return UnitType.MOPPER;
         int k5 = (spawned + G.id) % 5;
-        UnitType t = k5 == 2 && m < 3 ? UnitType.MOPPER : k5 == 0 && s < 2 || (k5 == 0 || k5 == 3) && s < LATE_SOL ? UnitType.SOLDIER : UnitType.SPLASHER;   // so1
+        UnitType t = k5 == 0 && s < 2 || (k5 == 0 || k5 == 3) && s < LATE_SOL ? UnitType.SOLDIER : UnitType.SPLASHER;   // so1
         // a money or defense tower makes no paint: what it has left goes into what it can pay for
-        if (paint < t.paintCost && G.rc.getType().paintPerTurn == 0) t = paint >= 200 && s < 3 ? UnitType.SOLDIER : UnitType.MOPPER;
+        if (paint < t.paintCost && G.rc.getType().paintPerTurn == 0) t = paint >= 200 && s < 3 ? UnitType.SOLDIER : UnitType.SPLASHER;   // pe1: what is left stays for units that come by
         return t;
     }
 
@@ -150,7 +153,7 @@ public class Plan {
         if (Tower.needMopper) return UnitType.MOPPER;   // v1.12 towers
         if (G.round >= (G.BIG ? THIN_BIG : THIN_MID) && !rushNow() && !ecoNow() && !TURTLE) return lateType(spawned, moppers);
         // lc25eo big maps: before round 75 soldiers, whatever is in sight: 300 chips are a third of a tower
-        if ((Mem.nEnemyUnits > 0 || Mem.nEnemyPaint >= 4) && moppers * 3 <= spawned && (!G.BIG || G.round >= 75)) return UnitType.MOPPER;
+        if ((Mem.nEnemyUnits > 0 || Mem.nEnemyPaint >= 4) && moppers * (G.round >= 60 ? LATE_MOP : 3) <= spawned && (!G.BIG || G.round >= 75)) return UnitType.MOPPER;   // pe1
         if (spawned < 2 && G.round < 50) return UnitType.SOLDIER;
         spawned += G.id;   // v1.5: rebuilt towers restart their counters; the id keeps the cycle mixed
         if (rushNow()) {
@@ -172,11 +175,10 @@ public class Plan {
         }
         int k5 = spawned % 5;
         // lc25eo: on medium maps 3.9 of 8.5 soldiers have no job at round 120, 6.6 of 14.2 at round 200
-        if (G.round < (G.BIG ? BUILD_UNTIL : MIX_FROM)) return k5 == 1 || k5 == 3 && G.BIG ? UnitType.SPLASHER : (k5 == 3 ? UnitType.MOPPER : UnitType.SOLDIER);
+        if (G.round < (G.BIG ? BUILD_UNTIL : MIX_FROM)) return k5 == 1 || k5 == 3 ? UnitType.SPLASHER : UnitType.SOLDIER;   // pe1: no mopper in the cycle
         switch (k5) {
             case 1: case 3: return UnitType.SPLASHER;
-            case 2: return UnitType.MOPPER;
-            default: return UnitType.SOLDIER;
+            default: return UnitType.SOLDIER;   // pe1: no mopper in the cycle
         }
     }
 

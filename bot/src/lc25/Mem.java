@@ -455,7 +455,7 @@ public class Mem {
         nMirrored = n;
     }
 
-    /** lc25: one half of the map is a copy of the other, so where our tower stands the enemy most likely has its own on the copy of that
+    /** fm1: one half of the map is a copy of the other, so where our tower stands the enemy most likely has its own on the copy of that
      *  ruin. Taken for an enemy tower (money, dated round 1) until somebody looks or a tower tells better; a free ruin nobody has looked at for
      *  Plan.GUESS_OLD rounds counts as unknown. A few ruins a turn. */
     static int gi;

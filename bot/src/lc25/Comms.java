@@ -321,7 +321,7 @@ public class Comms {
         nNear = 0;
         if (G.round - newRound <= 2) {   // a unit built this turn or the last two: its nearest free ruins
             int from = -1;
-            int e0 = 1 << 30, e1 = e0, e2 = e0;   // lc25: the three nearest enemy towers
+            int e0 = 1 << 30, e1 = e0, e2 = e0;   // fm1: the three nearest enemy towers
             if (G.round == newRound && G.round >= Plan.GUESS_FROM) for (int s = n; --s >= 0; ) {
                 if (Mem.owner[s] != 2) continue;
                 int key = G.cheb(G.here, Mem.ruin[s]) * 128 + s;
@@ -386,7 +386,7 @@ public class Comms {
                 if (j < words) {
                     msg = j >= Mem.NW ? Scout.msgIf(j - Mem.NW) : (Mem.cellSeen[j] == 0 ? 0 : cellMsg(j));
                     if (msg == 0) continue;
-                } else if (j == words && !told1 && (((G.round + r.ID) & 7) == 0 || fresh && G.round == newRound && (Mem.sym & Mem.sym - 1) == 0)) {   // lc25
+                } else if (j == words && !told1 && (((G.round + r.ID) & 7) == 0 || fresh && G.round == newRound && (Mem.sym & Mem.sym - 1) == 0)) {   // fm1
                     msg = symMsg();
                     if (fresh) { told1 = true; per++; words++; }
                 }
