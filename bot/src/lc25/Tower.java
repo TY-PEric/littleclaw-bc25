@@ -22,6 +22,7 @@ public class Tower {
     static void turn() throws GameActionException {
         G.role = "TWR";
         if (G.home == null) G.home = G.here;
+        if (Mem.base == null && G.spawnRound <= 1) Mem.base = G.here;   // in1
         if ((G.round + G.id) % 4 == 0) {
             Mem.scan(-1);
             if (G.BIG) Mem.markCells();   // v1.13 expansion: what the tower itself sees

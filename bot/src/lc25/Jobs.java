@@ -362,7 +362,10 @@ public class Jobs {
         MapLocation et = Mem.nearestEnemyTower != null ? Mem.nearestEnemyTower.location : Mem.knownEnemy;
         if (et != null) {
             int s = Mem.slotAt(et);
-            if (s >= 0 && Plan.attackOk(G.type, Mem.ttype[s], et)) consider(Plan.ATTACK, et, 0, "enemy tower");
+            // lc25: a tower out of sight only once the search for a pattern place has come to nothing. Since the newborn hears where the towers stand, soldiers between two jobs left for one before
+            // that search was through: rounds 200-249 a fifth less work on patterns
+            if (s >= 0 && (job == Plan.ATTACK || Mem.nearestEnemyTower != null || Site.stage == 0 && G.round < Site.next || idleN >= Plan.PUSH_IDLE) && Plan.attackOk(G.type, Mem.ttype[s], et))
+                consider(Plan.ATTACK, et, 0, "enemy tower");
         }
         boolean ground = Plan.groundOk(paint);   // lc25el
         if (!lean && ground) consider(Plan.PAINT, Mem.nearestEmpty, 0, "empty tile");   // v1.10 opening: explore for ruins instead

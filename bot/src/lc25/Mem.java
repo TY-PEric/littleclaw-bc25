@@ -458,13 +458,16 @@ public class Mem {
     /** fm1: one half of the map is a copy of the other, so where our tower stands the enemy most likely has its own on the copy of that
      *  ruin. Taken for an enemy tower (money, dated round 1) until somebody looks or a tower tells better; a free ruin nobody has looked at for
      *  Plan.GUESS_OLD rounds counts as unknown. A few ruins a turn. */
+    static MapLocation base;   // in1: a tower we started with (which side of the map is ours); goes round with the symmetry
     static int gi;
     static void guessTowers() {
-        if (G.round < Plan.GUESS_FROM || nRuin == 0 || sym != 1 && sym != 2 && sym != 4) return;
+        if (G.round < Plan.GUESS_FROM || nRuin == 0 || base == null || sym != 1 && sym != 2 && sym != 4) return;
+        MapLocation mb = mirror(base);   // in1: only on the enemy's side of the map
         for (int k = 5; --k >= 0; ) {
             if (++gi >= nRuin) { gi = 0; if (nRuin < 5) k = 0; }
             if (owner[gi] != 1) continue;
             MapLocation m = mirror(ruin[gi]);
+            if (m.distanceSquaredTo(mb) >= m.distanceSquaredTo(base)) continue;   // in1
             int t = slotOf(m);
             if (t < 0 || owner[t] != 0 || info[t] > 1 && G.round - info[t] < Plan.GUESS_OLD) continue;
             int at = info[t] > 1 ? info[t] : 1;

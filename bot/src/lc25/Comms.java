@@ -115,27 +115,34 @@ public class Comms {
                 | (Mem.owner[s] << 2) | Mem.ttype[s];
     }
 
+    static int symCast;
     static int symMsg() {
-        return (SYM << 28) | Mem.sym;
+        return (SYM << 28) | Mem.sym | (Mem.base == null ? 0 : Mem.base.x << 22 | Mem.base.y << 16 | 8);   // in1: and where we started
     }
 
     static void read() throws GameActionException {
         // lc25el: a message stays readable for 5 rounds and was applied again every turn; only those since my last turn
         Message[] ms = G.rc.readMessages(-1);
         nRp = 0;
-        int minBc = G.type.isTowerType() ? 8000 : 10500;   // ne05
-        for (int k = ms.length; --k >= 0; ) {
-            if (Clock.getBytecodesLeft() < minBc) break;   // ne05
+        // in1: from the oldest unread on; what does not fit into this turn waits for the next (they stay 5 rounds). ne05 stopped at 10500 bytecodes left and dropped the rest: a new unit read none of
+        // what its tower tells it in its first two turns (symmetry, enemy towers, free ruins), the others two or three messages a turn
+        int minBc = G.type.isTowerType() ? 6000 : G.round == G.spawnRound ? G.type == UnitType.SOLDIER ? 6500 : 4500 : 7000;
+        int k = ms.length, n = k, skip = seenN;
+        while (k > 0 && ms[k - 1].getRound() >= seenR) k--;
+        for (; k < n; k++) {
             Message m = ms[k];
-            if (m.getRound() < lastRead) break;   // oldest first in the list
+            int at = m.getRound();
+            if (at == seenR && skip > 0) { skip--; continue; }
+            if (Clock.getBytecodesLeft() < minBc) return;
+            if (at == seenR) seenN++;
+            else { seenR = at; seenN = 1; skip = 0; }
             int v = m.getBytes();
             if ((v >>> 28) == CLAIM) claimIn(v, m.getSenderID());
             else if ((v >>> 28) == SECTOR) Scout.hear(v, m.getRound());
             else apply(v);
         }
-        lastRead = G.round;
     }
-    static int lastRead = -1;
+    static int seenR = -1, seenN;   // in1: every message of the rounds before seenR is read, and the first seenN of round seenR
 
     static void apply(int v) {
         int t = (v >>> 28) & 15;
@@ -174,6 +181,7 @@ public class Comms {
                 Mem.cellSent[w] |= b;
             }
         } else if (t == SYM) {
+            if ((v & 8) != 0 && Mem.base == null) Mem.base = new MapLocation((v >>> 22) & 63, (v >>> 16) & 63);   // in1
             int m = Mem.sym & v & 7;
             if (m != 0) Mem.sym = m;
             Mem.symReported = Mem.sym;
@@ -265,7 +273,7 @@ public class Comms {
         return bw;
     }
 
-    static int rot;
+    static int rot, serveAt;
     static int newId = -1, newRound = -10;   // v1.12 towers: the unit this tower built last
     static int[] freeS = new int[Mem.MAXR];
     static int[] newsS = new int[12], nearS = new int[8];   // lc25el: facts changed lately; the nearest free ruins
@@ -305,12 +313,30 @@ public class Comms {
         return 0;
     }
 
+    // in1: the ruins round this tower, nearest first. Units heard about ruins picked at random from all (90 on DefaultHuge): after round 300 half of our splashers' attack turns went to towers that were ours
+    static final int ROUND_N = 14, ROUND_R = 16;
+    static final int[] roundS = new int[ROUND_N], roundD = new int[ROUND_N];
+    static int nRound, roundOf;
+
+    static void roundRuins() {
+        nRound = 0;
+        roundOf = Mem.nRuin;
+        for (int s = roundOf; --s >= 0; ) {
+            int c = G.cheb(G.here, Mem.ruin[s]), i;
+            if (c == 0 || c > ROUND_R || nRound == ROUND_N && c >= roundD[ROUND_N - 1]) continue;
+            for (i = nRound < ROUND_N ? nRound++ : ROUND_N - 1; i > 0 && roundD[i - 1] > c; i--) { roundD[i] = roundD[i - 1]; roundS[i] = roundS[i - 1]; }
+            roundD[i] = c;
+            roundS[i] = s;
+        }
+    }
+
     /** a tower: hand facts to units in range, one per unit, and broadcast one to other towers */
     static void towerRelay() throws GameActionException {
         int n = Mem.nRuin;
         if (n == 0) return;
         RobotInfo[] rs = Mem.robots;
         int sent = 0;
+        if (roundOf != n) roundRuins();   // in1
         // v1.12 towers: units learn free ruins first (half the messages; the rest rotate over everything as before)
         int nf = 0;
         nNews = 0;
@@ -352,8 +378,12 @@ public class Comms {
         int nMap = G.BIG ? Mem.NW + ((Scout.NS + 3) >> 2) : 0, nIn = 0;
         int[] was = inReach, now = wasReach;   // the units in reach last turn / this turn
         int nWas = nReach;
-        for (int q0 = rs.length; --q0 >= 0 && sent < 16; ) {
-            RobotInfo r = rs[(q0 + rot) % rs.length];
+        int fi = -1, q0 = rs.length;
+        if (G.round - newRound <= 2) for (int k = q0; --k >= 0; ) if (rs[k].ID == newId) { fi = k; break; }   // in1
+        for (; q0 >= 0 && sent < 16; q0--) {
+            int at = q0 == rs.length ? fi : (q0 + serveAt) % rs.length;
+            if (at < 0 || at == fi && q0 < rs.length) continue;
+            RobotInfo r = rs[at];
             if (r.team != G.me || r.type.isTowerType()) continue;
             if (G.here.distanceSquaredTo(r.location) > 20) continue;
             if (Clock.getBytecodesLeft() < 3500) break;   // ne05
@@ -394,6 +424,7 @@ public class Comms {
                     // lc25el: a new unit hears the nearest free ruins first; the others, every other fact, what changed lately
                     int q = rot * 7 + r.ID + j, s;
                     if (fresh && j - words < nNear) s = nearS[j - words];
+                    else if (!fresh && nRound > 0 && (r.type == UnitType.SPLASHER ? (j & 1) == 0 : (j & 1) != 0 && (rot + r.ID & 1) == 0)) s = roundS[(r.type == UnitType.SPLASHER ? rot * 2 + r.ID + (j >> 1) : rot + r.ID >> 1) % nRound];   // in1
                     else if (nf > 0 && (j & 1) == 0) s = freeS[q % nf];
                     else s = nNews > 0 && !fresh ? newsS[(rot + r.ID) % nNews] : q % n;
                     if (Mem.info[s] == 0) continue;
@@ -404,6 +435,7 @@ public class Comms {
                 sent++;
             }
         }
+        if (rs.length > 0 && q0 >= 0) serveAt = (q0 + 1 + serveAt) % rs.length;   // in1: go on there next turn
         inReach = now;
         wasReach = was;
         nReach = nIn;
@@ -412,7 +444,12 @@ public class Comms {
         boolean ruinNews = true;
         int mapNews = G.BIG ? 3 : 0;
         for (int j = 0; j < 3 + (3 - mapNews) && G.rc.canBroadcastMessage() && Clock.getBytecodesLeft() > 2500; j++) {   // ne05
-            int msg = ruinNews ? castNews() : 0;
+            int msg = 0;
+            if (j == 0) {   // in1: before, one fact in (ruins + 1), and only when there was no other news: at round 230 four of five new units heard of no symmetry
+                int c = symMsg();
+                if (c != symCast && (Mem.base != null || (Mem.sym & Mem.sym - 1) == 0)) { symCast = c; msg = c; }
+            }
+            if (msg == 0 && ruinNews) msg = castNews();
             if (msg == 0) {
                 ruinNews = false;
                 if (mapNews > 0 && (msg = mapNews()) != 0) mapNews--;
