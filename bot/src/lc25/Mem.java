@@ -519,6 +519,7 @@ public class Mem {
         // lc25do contest: a mopper counts a dirty ruin on the enemy's half as Plan.THEIR_HALF_FARTHER steps farther
         // (31% of lc25dn's mopper cleaning turns were there; the enemy finished 130 of 138 such ruins anyway, while 72
         // of ours and in the middle went without a mopper)
+        int[] fu = Jobs.farUntil;
         for (int s = nRuin; --s >= 0; ) {
             int ow = owner[s];
             if (ow == 1 || info[s] == 0) continue;
@@ -529,10 +530,10 @@ public class Mem {
             int d = dx > dy ? dx : dy;
             if (ow == 2) {
                 if (d <= 8 && n < 8) { et[n] = l; etr[n] = ttype[s] == 2 ? 16 : 9; n++; }
-                if (d < be) { be = d; e = l; }
+                if (d < be && fu[s] <= rnd) { be = d; e = l; }
             } else {
                 if (d < bf && blockedUntil[s] <= rnd && dirty[s] == 0 && (clEnd[s] <= rnd || !claimed(s, l, d))) { bf = d; f = l; }
-                if (dirty[s] != 0 && (skipClean == null || skipClean[s] <= rnd)) {
+                if (dirty[s] != 0 && (skipClean == null || skipClean[s] <= rnd && fu[s] <= rnd)) {
                     int dd = d;
                     if (skipClean != null && G.type == UnitType.MOPPER && Plan.theirHalf(l)) {
                         if (ttype[s] == 1) continue;   // lc25dp: the enemy's own site on its half

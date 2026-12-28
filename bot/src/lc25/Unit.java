@@ -4,6 +4,17 @@ import battlecode.common.*;
 
 /** Start of every unit turn (sense, read messages) and small shared helpers. */
 public class Unit {
+    /** the turn I am born, before I read the map (that takes this turn and most of the next): one step toward the middle of the map, on our paint so that I can hear the tower */
+    static void firstStep(RobotController rc) throws GameActionException {
+        if (rc.getType().isTowerType() || !rc.isMovementReady()) return;
+        MapLocation h = rc.getLocation();
+        Direction d = h.directionTo(new MapLocation(rc.getMapWidth() / 2, rc.getMapHeight() / 2));
+        for (int k = 3; --k >= 0; ) {
+            Direction e = k == 2 ? d : k == 1 ? d.rotateLeft() : d.rotateRight();
+            if (e != Direction.CENTER && rc.canMove(e) && rc.senseMapInfo(h.add(e)).getPaint().isAlly()) { rc.move(e); return; }
+        }
+    }
+
     static void start(String role) throws GameActionException {
         G.role = role;
         G.prof();

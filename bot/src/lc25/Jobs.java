@@ -60,6 +60,14 @@ public class Jobs {
         return false;
     }
 
+    static final int[] farUntil = new int[Mem.MAXR];   // by ruin: left alone until this round (came no nearer, or nothing to do there), whatever walls are learned meanwhile
+
+    static void giveUp(MapLocation t) {
+        int s = Mem.slotAt(t);
+        if (s >= 0) farUntil[s] = G.round + Plan.FAR_SKIP;
+        else addNoWay(t);
+    }
+
     static void addNoWay(MapLocation t) {
         int v = Mem.wallVer + Mem.towerVer;
         if (noWayVer != v) { nNoWay = 0; noWayVer = v; }
@@ -76,12 +84,12 @@ public class Jobs {
             set(Plan.EXPLORE, null, "no way");
             tgt = null;
         }
-        if (tgt != null && (job == Plan.CLEAN || job == Plan.REPAINT || job == Plan.MOP)) {
+        if (tgt != null && (job == Plan.CLEAN || job == Plan.REPAINT || job == Plan.MOP || job == Plan.ATTACK && ty == UnitType.SPLASHER)) {
             int d = G.cheb(G.here, tgt);
             if (!tgt.equals(rgT)) { rgT = tgt; rgBest = d; rgR = G.round; }
             else if (d < rgBest) { rgBest = d; rgR = G.round; }
             else if (d > 4 && G.round - rgR > Plan.REACH_STALL + d / 2) {
-                addNoWay(tgt);
+                giveUp(tgt);
                 G.trig[8]++;
                 set(Plan.EXPLORE, null, "no step nearer");
                 tgt = null;
@@ -405,12 +413,14 @@ public class Jobs {
         MapLocation et = Mem.nearestEnemyTower != null ? Mem.nearestEnemyTower.location : Mem.knownEnemy;
         if (et != null) {
             int s = Mem.slotAt(et);
-            if (s >= 0 && Plan.attackOk(G.type, Mem.ttype[s], et)) consider(Plan.ATTACK, et, 0, "enemy tower");
+            if (s >= 0 && farUntil[s] <= G.round && Plan.attackOk(G.type, Mem.ttype[s], et)) consider(Plan.ATTACK, et, 0, "enemy tower");
         }
         MapLocation dr = Mem.knownDirty;
         if (dr != null) consider(Plan.CLEAN, dr, Unit.typeNear(dr, 8, UnitType.SPLASHER), "ruin has enemy paint");
-        consider(Plan.REPAINT, Mem.nearestEnemyPaint, 0, "enemy paint");
-        consider(Plan.PAINT, Mem.nearestEmpty, 0, "empty");
+        // from round 100 only what pays: Aim has looked at all enemy paint in sight (a lone tile is for the moppers: one of ours stood by two of them for 60 turns), and empty ground worth a splash is
+        // taken on the way whatever the job (Splasher.travel); going to the nearest empty tile went back and forth between a few leftovers
+        if (G.round < Plan.FRONT_FROM || !Aim.bare()) consider(Plan.REPAINT, Mem.nearestEnemyPaint, 0, "enemy paint");
+        if (G.round < Plan.FRONT_FROM) consider(Plan.PAINT, Mem.nearestEmpty, 0, "empty");
     }
 
     // ---------------- exploring: nearest unseen point of a 5-tile grid ----------------

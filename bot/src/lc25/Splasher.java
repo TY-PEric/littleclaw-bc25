@@ -58,7 +58,8 @@ public class Splasher {
         MapLocation f = t;
         if (f == null || G.here.distanceSquaredTo(f) <= 8 || f.equals(dropped)) {
             dropped = f;
-            f = front();
+            f = G.round >= Plan.FRONT_FROM ? toFront() : null;
+            if (f == null) f = front();
         }
         if (f != null) Nav.goTo(f);
     }
@@ -67,28 +68,43 @@ public class Splasher {
      *  stops at the edge of its range, where the front usually is), else the mirror of home */
     static MapLocation dropped;   // lc25cc: the job tile given up as not worth a splash
 
-    static MapLocation ft;       // the enemy tower a splasher without a job goes to, and when it was picked
-    static int ftR;
+    static MapLocation ft;       // where a splasher without a job goes: an enemy tower, or across from the tower I was born at
+    static int ftBest, ftR, ftNear;   // the nearest I got, when, and the idle turns I spent there
 
-    /** the nearest enemy tower we know of, however far; none: across from the tower I was born at, so each goes its own way */
+    /** the nearest enemy tower we know of, however far; none: across from the tower I was born at, so each goes its own way. At its edge with nothing to splash for 5 turns, or no step nearer for long: the
+     *  next one */
     static MapLocation toFront() {
-        if (ft != null && G.round - ftR < 15) {
-            int s = Mem.slotAt(ft);
-            if (s >= 0 && Mem.owner[s] == 2) return ft;
+        MapLocation h = G.here;
+        int r = G.round, s = ft == null ? -1 : Mem.slotAt(ft);
+        if (ft != null) {
+            int d = G.cheb(h, ft);
+            if (s >= 0 && Mem.owner[s] != 2) ft = null;
+            else {
+                if (d < ftBest) { ftBest = d; ftR = r; }
+                if (Aim.goal == null && d <= 6) ftNear++;
+                if (ftNear > 5 || d > 6 && r - ftR > Plan.REACH_STALL + d / 2) { Jobs.giveUp(ft); ft = null; }
+                else return ft;
+            }
         }
-        MapLocation h = G.here, best = null;
+        MapLocation best = null;
         int bd = 1 << 30;
-        for (int s = Mem.nRuin; --s >= 0; ) {
-            if (Mem.owner[s] != 2) continue;
+        int[] fu = Jobs.farUntil;
+        for (s = Mem.nRuin; --s >= 0; ) {
+            if (Mem.owner[s] != 2 || fu[s] > r) continue;
             MapLocation l = Mem.ruin[s];
             int d = G.cheb(h, l);
             if (d < bd && !Jobs.isNoWay(l)) { bd = d; best = l; }
         }
+        if (best == null && G.home != null) {
+            best = Mem.mirror(G.home);
+            if (Jobs.isNoWay(best) || (s = Mem.slotAt(best)) >= 0 && fu[s] > r) return null;
+        }
+        if (best == null) return null;
         ft = best;
-        ftR = G.round;
-        if (best != null || G.home == null) return best;
-        MapLocation m = Mem.mirror(G.home);
-        return G.cheb(h, m) > 6 && !Jobs.isNoWay(m) ? m : null;
+        ftBest = G.cheb(h, best);
+        ftR = r;
+        ftNear = 0;
+        return best;
     }
 
     static MapLocation front() {
