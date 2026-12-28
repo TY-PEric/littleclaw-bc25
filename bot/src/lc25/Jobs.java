@@ -199,6 +199,10 @@ public class Jobs {
         }
         if (!locked(job) || tgt == null) {
             // lc25eo: the tower I keep: no search for anything else while it holds (a turn short of bytecodes sent him exploring and back: 60 stints of 3 turns a game)
+            if (ty == UnitType.SPLASHER && G.round >= Plan.FRONT_FROM) {
+                MapLocation f = Splasher.toFront();
+                if (f != null) { set(Plan.EXPLORE, f, "to the front"); return; }
+            }
             MapLocation ex = ty == UnitType.SOLDIER && Keep.s >= 0 && Keep.heldAt == G.round ? null : exploreTarget();
             // lc25eo: nothing to do and no place for a pattern: to the nearest enemy tower. At rounds 200-300 45% of our soldiers had no
             // job; a tower does not heal, and a soldier takes about 500 health off it before it has to leave

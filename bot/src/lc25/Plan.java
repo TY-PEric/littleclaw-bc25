@@ -120,6 +120,7 @@ public class Plan {
     static boolean threat() { return Mem.nEnemyUnits >= (TURTLE ? 1 : 3); }
 
     static final int THIN_BIG = 200, THIN_MID = 150;
+    static final int FRONT_FROM = 100;   // a splasher without a job goes to the front from this round
     /** lc25eo: late units. A unit standing next to our own costs both a paint a turn, a fifth of all paint we put into units in rounds 200-300 (the
      *  champion an eighth), and nearly half of our soldiers have nothing to do by then: splashers, and the others only where few are about */
     static UnitType lateType(int spawned, int moppers) {

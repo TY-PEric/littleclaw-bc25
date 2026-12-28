@@ -234,7 +234,16 @@ public class Unit {
     /** as many of my kind nearer to a dirty ruin than I as its enemy tiles in sight need */
     static boolean enough(MapLocation ru) {
         int d = G.here.distanceSquaredTo(ru);
-        if (d > 41) return false;
+        if (d > 41) {   // out of sight: two of us nearer to it will do
+            if (G.type != UnitType.SPLASHER) return false;
+            RobotInfo[] rs = Mem.robots;
+            int n = 0;
+            for (int k = rs.length; --k >= 0; ) {
+                RobotInfo r = rs[k];
+                if (r.type == UnitType.SPLASHER && r.team == G.me && r.paintAmount >= 100 && r.location.distanceSquaredTo(ru) < d && ++n == 2) return true;
+            }
+            return false;
+        }
         long m = 31L << ru.x - 2;
         int e = 0, H = G.H;
         for (int y = ru.y - 2, z = y + 5; y < z; y++) if (y >= 0 && y < H) e += Long.bitCount(Mem.bbE[y] & m);

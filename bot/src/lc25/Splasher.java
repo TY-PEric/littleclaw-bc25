@@ -67,6 +67,30 @@ public class Splasher {
      *  stops at the edge of its range, where the front usually is), else the mirror of home */
     static MapLocation dropped;   // lc25cc: the job tile given up as not worth a splash
 
+    static MapLocation ft;       // the enemy tower a splasher without a job goes to, and when it was picked
+    static int ftR;
+
+    /** the nearest enemy tower we know of, however far; none: across from the tower I was born at, so each goes its own way */
+    static MapLocation toFront() {
+        if (ft != null && G.round - ftR < 15) {
+            int s = Mem.slotAt(ft);
+            if (s >= 0 && Mem.owner[s] == 2) return ft;
+        }
+        MapLocation h = G.here, best = null;
+        int bd = 1 << 30;
+        for (int s = Mem.nRuin; --s >= 0; ) {
+            if (Mem.owner[s] != 2) continue;
+            MapLocation l = Mem.ruin[s];
+            int d = G.cheb(h, l);
+            if (d < bd && !Jobs.isNoWay(l)) { bd = d; best = l; }
+        }
+        ft = best;
+        ftR = G.round;
+        if (best != null || G.home == null) return best;
+        MapLocation m = Mem.mirror(G.home);
+        return G.cheb(h, m) > 6 && !Jobs.isNoWay(m) ? m : null;
+    }
+
     static MapLocation front() {
         if (Mem.knownEnemy != null) return Mem.knownEnemy;
         if (G.home != null) return Mem.mirror(G.home);
