@@ -19,17 +19,17 @@ public class Site {
     static MapLocation find() {
         if (stage != 0 && (G.round - at > 3 || G.cheb(from, G.here) > 3)) stage = 0;
         if (stage == 0) {
-            if (G.round < next || Clock.getBytecodesLeft() < 9000) return null;   // lc25
+            if (G.round < next || Clock.getBytecodesLeft() < 9000) return null;   // ne05
             rows(false);
             stage = 1;
             at = G.round;
             from = G.here;
         } else if (stage == 2) {
-            if (Clock.getBytecodesLeft() < 9000) return null;   // lc25
+            if (Clock.getBytecodesLeft() < 9000) return null;   // ne05
             rows(true);
             stage = 3;
         }
-        if (Clock.getBytecodesLeft() < 5500) return null;   // lc25
+        if (Clock.getBytecodesLeft() < 5500) return null;   // ne05
         MapLocation l = pick();
         if (l != null) { stage = 0; return l; }
         if (stage == 1 && BLIND) { stage = 2; return null; }
@@ -169,7 +169,7 @@ public class Site {
                 }
                 if (d < best) { best = d; bx = x; by = y; }
             }
-            if (Clock.getBytecodesLeft() < 2500) break;   // lc25
+            if (Clock.getBytecodesLeft() < 2500) break;   // ne05
         }
         return bx < 0 ? null : new MapLocation(bx, by);
     }

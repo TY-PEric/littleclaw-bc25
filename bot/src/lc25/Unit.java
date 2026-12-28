@@ -4,6 +4,17 @@ import battlecode.common.*;
 
 /** Start of every unit turn (sense, read messages) and small shared helpers. */
 public class Unit {
+    /** the turn I am born, before I read the map (that takes this turn and most of the next): one step toward the middle of the map, on our paint so that I can hear the tower */
+    static void firstStep(RobotController rc) throws GameActionException {
+        if (rc.getType().isTowerType() || !rc.isMovementReady()) return;
+        MapLocation h = rc.getLocation();
+        Direction d = h.directionTo(new MapLocation(rc.getMapWidth() / 2, rc.getMapHeight() / 2));
+        for (int k = 3; --k >= 0; ) {
+            Direction e = k == 2 ? d : k == 1 ? d.rotateLeft() : d.rotateRight();
+            if (e != Direction.CENTER && rc.canMove(e) && rc.senseMapInfo(h.add(e)).getPaint().isAlly()) { rc.move(e); return; }
+        }
+    }
+
     static void start(String role) throws GameActionException {
         G.role = role;
         G.prof();
@@ -87,7 +98,7 @@ public class Unit {
             if (G.here.distanceSquaredTo(t) <= 2) {
                 int want = G.type.paintCapacity - G.rc.getPaint();
                 int amt = Math.min(want, tw.paintAmount);
-                if (amt > 0 && Clock.getBytecodesLeft() >= 250 && G.rc.canTransferPaint(t, -amt)) {   // lc25
+                if (amt > 0 && Clock.getBytecodesLeft() >= 250 && G.rc.canTransferPaint(t, -amt)) {   // ne05
                     G.rc.transferPaint(t, -amt);
                     if (s >= 0) Mem.tpaint[s] = tw.paintAmount - amt;
                 }
@@ -100,13 +111,13 @@ public class Unit {
      *  up to full (an action). lc25db: 9 times a game (r1-200) a soldier under 120 paint passed within 2 of a tower
      *  holding 100+, and half of those walked back 4+ steps to refill within 40 rounds. The tower keeps TOPUP_KEEP for
      *  the next soldier. */
-    static final int TOPUP_KEEP = 200, TOPUP_MIN = 20, TOPUP_IDLE_MIN = 15;   // lc25
+    static final int TOPUP_KEEP = 200, TOPUP_MIN = 20, TOPUP_IDLE_MIN = 15;   // ne05
 
     static void topUp() throws GameActionException {
         topUp(false);   // ne01
     }
     static void topUp(boolean beforeMove) throws GameActionException {
-        if (!Mem.adjTower || !G.rc.isActionReady() || Clock.getBytecodesLeft() < 1500) return;   // lc25
+        if (!Mem.adjTower || !G.rc.isActionReady() || Clock.getBytecodesLeft() < 1500) return;   // ne05
         int paint = G.rc.getPaint(), cap = G.type.paintCapacity;
         int minTake = beforeMove ? TOPUP_MIN : TOPUP_IDLE_MIN;   // ne01
         if (cap - paint < minTake) return;
@@ -114,7 +125,7 @@ public class Unit {
         RobotInfo[] rs = Mem.robots;
         if (rs == null) return;
         int chips = G.rc.getMoney();   // ne01
-        int nTow = G.rc.getNumberTowers();   // lc25
+        int nTow = G.rc.getNumberTowers();   // ne05
         boolean lean = Plan.lean();
         for (int k = rs.length; --k >= 0; ) {
             RobotInfo r = rs[k];
@@ -122,12 +133,12 @@ public class Unit {
             RobotInfo tw = G.rc.senseRobotAtLocation(r.location);
             if (tw == null || tw.team != G.me) continue;
             boolean isPaintT = tw.type.paintPerTurn > 0;   // ne01
-            boolean keepForSpawn = G.round <= 5 || (isPaintT && (lean   // lc25
+            boolean keepForSpawn = G.round <= 5 || (isPaintT && (lean   // ne05
                     ? chips >= (G.BIG ? 1250 : Plan.LEAN_IDLE_CHIPS)
-                    : chips >= (nTow < 25 ? 900 : 200)));   // lc25
+                    : chips >= (nTow < 25 ? 900 : 200)));   // ne05
             int keep = keepForSpawn ? TOPUP_KEEP : 0;
             int amt = Math.min(cap - paint, tw.paintAmount - keep);
-            if (amt < minTake || Clock.getBytecodesLeft() < 250 || !G.rc.canTransferPaint(tw.location, -amt)) continue;   // lc25
+            if (amt < minTake || Clock.getBytecodesLeft() < 250 || !G.rc.canTransferPaint(tw.location, -amt)) continue;   // ne05
             G.rc.transferPaint(tw.location, -amt);
             int s = Mem.slotAt(tw.location);
             if (s >= 0) { Mem.tpaint[s] = tw.paintAmount - amt; Mem.tpAt[s] = G.round; }   // ne01
@@ -154,7 +165,7 @@ public class Unit {
             int want = G.type.paintCapacity - G.rc.getPaint();
             if (h.distanceSquaredTo(l) <= 2 && want > 0 && r.paintAmount >= Math.min(want, Plan.STEP_IN) && G.rc.isActionReady()) {
                 int amt = Math.min(want, r.paintAmount);
-                if (Clock.getBytecodesLeft() >= 250 && G.rc.canTransferPaint(l, -amt)) {   // lc25
+                if (Clock.getBytecodesLeft() >= 250 && G.rc.canTransferPaint(l, -amt)) {   // ne05
                     G.rc.transferPaint(l, -amt);
                     int s = Mem.slotAt(l);
                     if (s >= 0) { Mem.tpaint[s] = r.paintAmount - amt; Mem.tpAt[s] = G.round; }
@@ -186,7 +197,7 @@ public class Unit {
         // lc25du: units on the way to refill too (368 refill turns a game stood next to an ally), not next to the tower
         // they take paint from
         if ((Jobs.job == Plan.REFILL && (Jobs.tgt == null || G.here.distanceSquaredTo(Jobs.tgt) <= 2))
-                || !G.rc.isMovementReady() || Clock.getBytecodesLeft() < 3500) return;   // lc25
+                || !G.rc.isMovementReady() || Clock.getBytecodesLeft() < 3500) return;   // ne05
         if (G.rc.getPaint() * 100 < 3 * G.type.paintCapacity) return;
         MapLocation w = Jobs.tgt;
         if (G.type == UnitType.MOPPER && Jobs.job == Plan.CLEAN && Mopper.work != null) w = Mopper.work;
@@ -195,7 +206,7 @@ public class Unit {
     }
 
     static boolean settle(MapLocation w, int r2) throws GameActionException {
-        if (!G.rc.isMovementReady() || Clock.getBytecodesLeft() < 3000) return false;   // lc25
+        if (!G.rc.isMovementReady() || Clock.getBytecodesLeft() < 3000) return false;   // ne05
         MapLocation h = G.here;
         int hx = h.x, hy = h.y, n = 0;
         RobotInfo[] rs = Mem.robots;
@@ -246,7 +257,16 @@ public class Unit {
     /** as many of my kind nearer to a dirty ruin than I as its enemy tiles in sight need */
     static boolean enough(MapLocation ru) {
         int d = G.here.distanceSquaredTo(ru);
-        if (d > 41) return false;
+        if (d > 41) {   // out of sight: two of us nearer to it will do
+            if (G.type != UnitType.SPLASHER) return false;
+            RobotInfo[] rs = Mem.robots;
+            int n = 0;
+            for (int k = rs.length; --k >= 0; ) {
+                RobotInfo r = rs[k];
+                if (r.type == UnitType.SPLASHER && r.team == G.me && r.paintAmount >= 100 && r.location.distanceSquaredTo(ru) < d && ++n == 2) return true;
+            }
+            return false;
+        }
         long m = 31L << ru.x - 2;
         int e = 0, H = G.H;
         for (int y = ru.y - 2, z = y + 5; y < z; y++) if (y >= 0 && y < H) e += Long.bitCount(Mem.bbE[y] & m);

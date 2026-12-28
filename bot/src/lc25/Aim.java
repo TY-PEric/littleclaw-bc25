@@ -214,7 +214,7 @@ public class Aim {
                 for (int d = 8; --d >= 0; )
                     if (rc.canMove(G.DIRS[d]) && !(out && Nav.inTowerRange(G.here.add(G.DIRS[d])))) { fm |= 1 << d; u |= STEP[d]; }
             }
-            boolean wide = goal == null && !bare() && Clock.getBytecodesLeft() > 9000;   // lc25
+            boolean wide = goal == null && !bare() && Clock.getBytecodesLeft() > 8000;   // ne05
             int w = wide ? 5 : 3, lo = hy > w ? hy - w : 0, hi = hy + w < H ? hy + w : H - 1;
             tables(lo, hi, w);
             best(hy > 3 ? hy - 3 : 0, hy + 3 < H ? hy + 3 : H - 1, u, 3);
@@ -246,10 +246,10 @@ public class Aim {
                     if (bd != null) Nav.move(bd);
                 }
                 fire(x, y, v);
-                if (rc.isMovementReady() && Clock.getBytecodesLeft() > 9000) next();   // lc25
+                if (rc.isMovementReady() && Clock.getBytecodesLeft() > 8000) next();   // ne05
                 return true;
             }
-        } else if (goal == null && Clock.getBytecodesLeft() > 9000) next();   // lc25
+        } else if (goal == null && Clock.getBytecodesLeft() > 8000) next();   // ne05
         if (goal != null) { walk(); return true; }
         return false;
     }
@@ -284,11 +284,12 @@ public class Aim {
     }
 
     static void fire(int x, int y, int v) throws GameActionException {
-        if (Clock.getBytecodesLeft() < 250) return;   // lc25
+        if (Clock.getBytecodesLeft() < 250) return;   // ne05
         MapLocation c = new MapLocation(x, y);
         if (!G.rc.canAttack(c)) return;
         G.rc.attack(c, false);
         Jobs.progress();
+        Splasher.ftNear = 0;
         goal = null;
         // the scan of the next turn reads them again
         long m = ~(x > 0 ? 7L << x - 1 : 3L);

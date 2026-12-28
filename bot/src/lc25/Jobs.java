@@ -60,6 +60,14 @@ public class Jobs {
         return false;
     }
 
+    static final int[] farUntil = new int[Mem.MAXR];   // by ruin: left alone until this round (came no nearer, or nothing to do there), whatever walls are learned meanwhile
+
+    static void giveUp(MapLocation t) {
+        int s = Mem.slotAt(t);
+        if (s >= 0) farUntil[s] = G.round + Plan.FAR_SKIP;
+        else addNoWay(t);
+    }
+
     static void addNoWay(MapLocation t) {
         int v = Mem.wallVer + Mem.towerVer;
         if (noWayVer != v) { nNoWay = 0; noWayVer = v; }
@@ -76,12 +84,12 @@ public class Jobs {
             set(Plan.EXPLORE, null, "no way");
             tgt = null;
         }
-        if (tgt != null && (job == Plan.CLEAN || job == Plan.REPAINT || job == Plan.MOP)) {
+        if (tgt != null && (job == Plan.CLEAN || job == Plan.REPAINT || job == Plan.MOP || job == Plan.ATTACK && ty == UnitType.SPLASHER)) {
             int d = G.cheb(G.here, tgt);
             if (!tgt.equals(rgT)) { rgT = tgt; rgBest = d; rgR = G.round; }
             else if (d < rgBest) { rgBest = d; rgR = G.round; }
             else if (d > 4 && G.round - rgR > Plan.REACH_STALL + d / 2) {
-                addNoWay(tgt);
+                giveUp(tgt);
                 G.trig[8]++;
                 set(Plan.EXPLORE, null, "no step nearer");
                 tgt = null;
@@ -112,7 +120,7 @@ public class Jobs {
         if (job != Plan.REFILL && job != Plan.ATTACK && job != Plan.KEEP && Mem.richTower != null) {
             if (ty == UnitType.SOLDIER) {
                 boolean busyBuild = (job == Plan.TOWER || job == Plan.SRP || job == Plan.RING);
-                int closeThr = (G.W * G.H > 1000 && Mem.richTowerP >= 250 && !busyBuild) ? 125 : 110;   // lc25
+                int closeThr = 110;   // ne05
                 if (Mem.richTowerD <= 4 && paint < closeThr) lo = Math.max(lo, closeThr);
                 else if (!busyBuild && Mem.richTowerD <= 7 && paint < 90) lo = Math.max(lo, 90);
             } else if (ty == UnitType.SPLASHER) {
@@ -210,6 +218,10 @@ public class Jobs {
         }
         if (!locked(job) || tgt == null) {
             // lc25eo: the tower I keep: no search for anything else while it holds (a turn short of bytecodes sent him exploring and back: 60 stints of 3 turns a game)
+            if (ty == UnitType.SPLASHER && G.round >= Plan.FRONT_FROM) {
+                MapLocation f = Splasher.toFront();
+                if (f != null) { set(Plan.EXPLORE, f, "to the front"); return; }
+            }
             MapLocation ex = ty == UnitType.SOLDIER && Keep.s >= 0 && Keep.heldAt == G.round ? null : exploreTarget();
             // lc25eo: nothing to do and no place for a pattern: to the nearest enemy tower. At rounds 200-300 45% of our soldiers had no
             // job; a tower does not heal, and a soldier takes about 500 health off it before it has to leave
@@ -335,7 +347,7 @@ public class Jobs {
         // did), but not again near a place where nothing was found (Soldier.rest)
         boolean busy = tgt != null && (job == Plan.TOWER || job == Plan.SRP);
         if (r > (G.BIG ? 80 : 30) && !lean && !busy && r != G.spawnRound && paint >= Plan.SRP_MIN_PAINT
-                && Plan.value(Plan.SRP, G.type) > 0 && Clock.getBytecodesLeft() > 8000) {   // lc25
+                && Plan.value(Plan.SRP, G.type) > 0 && Clock.getBytecodesLeft() > 8000) {   // ne05
             boolean free = bJob != Plan.TOWER && r > (G.BIG ? 80 : Plan.SRP_FREE_ROUND) && Plan.paintTowers() >= Plan.SRP_FREE_PAINT_TOWERS;
             MapLocation ss = Soldier.srpSite(free);
             if (ss == null && free) ss = Site.ready();   // lc25eo: the place I was walking to
@@ -414,12 +426,14 @@ public class Jobs {
         MapLocation et = Mem.nearestEnemyTower != null ? Mem.nearestEnemyTower.location : Mem.knownEnemy;
         if (et != null) {
             int s = Mem.slotAt(et);
-            if (s >= 0 && Plan.attackOk(G.type, Mem.ttype[s], et)) consider(Plan.ATTACK, et, 0, "enemy tower");
+            if (s >= 0 && farUntil[s] <= G.round && Plan.attackOk(G.type, Mem.ttype[s], et)) consider(Plan.ATTACK, et, 0, "enemy tower");
         }
         MapLocation dr = Mem.knownDirty;
         if (dr != null) consider(Plan.CLEAN, dr, Unit.typeNear(dr, 8, UnitType.SPLASHER), "ruin has enemy paint");
-        consider(Plan.REPAINT, Mem.nearestEnemyPaint, 0, "enemy paint");
-        consider(Plan.PAINT, Mem.nearestEmpty, 0, "empty");
+        // from round 100 only what pays: Aim has looked at all enemy paint in sight (a lone tile is for the moppers: one of ours stood by two of them for 60 turns), and empty ground worth a splash is
+        // taken on the way whatever the job (Splasher.travel); going to the nearest empty tile went back and forth between a few leftovers
+        if (G.round < Plan.FRONT_FROM || !Aim.bare()) consider(Plan.REPAINT, Mem.nearestEnemyPaint, 0, "enemy paint");
+        if (G.round < Plan.FRONT_FROM) consider(Plan.PAINT, Mem.nearestEmpty, 0, "empty");
     }
 
     // ---------------- exploring: nearest unseen point of a 5-tile grid ----------------

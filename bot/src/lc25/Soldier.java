@@ -28,7 +28,7 @@ public class Soldier {
                 if (!Unit.refill(t)) Jobs.set(Plan.EXPLORE, null, "tower gone");
                 else if (G.here.distanceSquaredTo(t) <= 2) Unit.settle(t, 2);   // lc25ca: waiting at the tower: the least crowded side
                 if (Jobs.rbWait > 0 && fixRing(t)) { G.trig[1]++; Jobs.rbWait = 1; }   // v1.9 supply, step 2: keep waiting while fixing
-                if (Clock.getBytecodesLeft() > 3000) Micro.paintAny();   // lc25
+                if (Clock.getBytecodesLeft() > 3000) Micro.paintAny();   // ne05
                 break;
             case Plan.TOWER: buildTower(t); break;
             case Plan.RING: ring(t); break;
@@ -36,14 +36,14 @@ public class Soldier {
             case Plan.SRP: buildSrp(t); break;
             case Plan.ATTACK: Micro.soldierHitTower(t); break;
             case Plan.PAINT:
-                if (Clock.getBytecodesLeft() > 5500) Micro.paintAny();   // lc25
+                if (Clock.getBytecodesLeft() > 5500) Micro.paintAny();   // ne05
                 if (G.here.distanceSquaredTo(t) > 2) Nav.goTo(t);
-                if (Clock.getBytecodesLeft() > 3000) Micro.paintAny();   // lc25
+                if (Clock.getBytecodesLeft() > 3000) Micro.paintAny();   // ne05
                 break;
             default:
-                if (Clock.getBytecodesLeft() > 5500) Micro.paintAny();   // lc25
+                if (Clock.getBytecodesLeft() > 5500) Micro.paintAny();   // ne05
                 Nav.goTo(t);
-                if (Clock.getBytecodesLeft() > 3000) Micro.paintAny();   // lc25
+                if (Clock.getBytecodesLeft() > 3000) Micro.paintAny();   // ne05
                 break;
         }
         if (Jobs.job != Plan.REFILL && Clock.getBytecodesLeft() > 1500) Unit.topUp(false);   // ne01
@@ -124,7 +124,7 @@ public class Soldier {
 
     static boolean paintRound(MapLocation ru, boolean inner) throws GameActionException {
         int rx = ru.x, ry = ru.y;
-        if (G.cheb(G.here, ru) > 3 && Clock.getBytecodesLeft() > 2000) Nav.goTo(ru);   // lc25
+        if (G.cheb(G.here, ru) > 3 && Clock.getBytecodesLeft() > 2000) Nav.goTo(ru);   // ne05
         int ox = G.here.x - rx, oy = G.here.y - ry, step = -1, bit = 0;
         boolean canP = G.rc.isActionReady() && G.rc.getPaint() >= 5, did = false;
         if (G.rc.isMovementReady() && ox >= -3 && ox <= 3 && oy >= -3 && oy <= 3) {
@@ -141,7 +141,7 @@ public class Soldier {
                 if (s > bs) { bs = s; step = d; bit = b; way = rot; }
             }
             if (in5 && step >= 0 && way < 0) orbit = -orbit;   // the way is blocked: go round the other way
-            if (!in5 && step < 0 && Clock.getBytecodesLeft() > 2000) {   // lc25
+            if (!in5 && step < 0 && Clock.getBytecodesLeft() > 2000) {   // ne05
                 Nav.goTo(ru);
                 ox = G.here.x - rx;
                 oy = G.here.y - ry;
@@ -151,7 +151,7 @@ public class Soldier {
         // tiles left to paint, once a game, and then shut the ruin for 120 rounds. No open tile in reach of here nor of the
         // step's end: straight to the nearest one
         if (canP && Pat.wrong != 0 && (Pat.wrong & Pat.disc(Pat.HW9, 3, -ox, -oy)) == 0
-                && (step < 0 || (Pat.wrong & Pat.disc(Pat.HW9, 3, -ox - Nav.DX[step], -oy - Nav.DY[step])) == 0)   // lc25
+                && (step < 0 || (Pat.wrong & Pat.disc(Pat.HW9, 3, -ox - Nav.DX[step], -oy - Nav.DY[step])) == 0)   // ne05
                 && Clock.getBytecodesLeft() > 2000) {
             int k = Integer.numberOfTrailingZeros(Pat.nearest(Pat.wrong, ox, oy));
             Nav.goTo(new MapLocation(rx + k % 5 - 2, ry + k / 5 - 2));
@@ -176,7 +176,7 @@ public class Soldier {
 
     /** paint one tile of the pattern last looked at (Pat.look), given as its window bit */
     static boolean dab(int rx, int ry, int bit) throws GameActionException {
-        if (Clock.getBytecodesLeft() < 250) return false;   // lc25
+        if (Clock.getBytecodesLeft() < 250) return false;   // ne05
         int k = Integer.numberOfTrailingZeros(bit), x = rx + k % 5 - 2, y = ry + k / 5 - 2;
         MapLocation l = new MapLocation(x, y);
         if (!G.rc.canAttack(l)) return false;
@@ -247,7 +247,7 @@ public class Soldier {
             Nav.goTo(ru);
             G.why("tower", ru, "going");
             if (G.cheb(G.here, ru) > 5 || !G.rc.isActionReady()) {
-                if (Clock.getBytecodesLeft() > 3000) Micro.paintAny();   // lc25
+                if (Clock.getBytecodesLeft() > 3000) Micro.paintAny();   // ne05
                 return;
             }
         }
@@ -280,7 +280,7 @@ public class Soldier {
             G.why("tower", ru, "enemy paint " + enemy + " blocks");
             if (G.here.distanceSquaredTo(ru) > 8) Nav.goTo(ru);
             else Unit.settle(ru, 8);   // lc25ca: waiting for a mopper: out of the way of the one coming to clean
-            if (Clock.getBytecodesLeft() > 3000) Micro.paintAny();   // lc25
+            if (Clock.getBytecodesLeft() > 3000) Micro.paintAny();   // ne05
             return;
         }
         if (G.here.distanceSquaredTo(ru) > 2) {
@@ -305,7 +305,7 @@ public class Soldier {
             if (G.here.distanceSquaredTo(ru) <= 2) Unit.settle(ru, 2);   // lc25ca: completing needs r2 2
         }
         else G.why("tower", ru, "pattern not accepted, unseen " + Integer.bitCount(Pat.unk) + " towers " + G.rc.getNumberTowers() + " d2 " + G.here.distanceSquaredTo(ru));
-        if (Clock.getBytecodesLeft() > 3000) Micro.paintAny();   // lc25
+        if (Clock.getBytecodesLeft() > 3000) Micro.paintAny();   // ne05
     }
 
     // ---------------- SRP ----------------
@@ -375,7 +375,7 @@ public class Soldier {
         long[] bK = Mem.bbK, bC = Mem.bbC;
         long xs = (-1L >>> (63 - Math.min(w - 3, h.x + R))) & (-1L << Math.max(2, x0));
         for (int cy = Math.max(2, y0), y1 = Math.min(hh - 3, h.y + R); cy <= y1; cy++) {
-            if (Clock.getBytecodesLeft() < 5000) break;   // lc25
+            if (Clock.getBytecodesLeft() < 5000) break;   // ne05
             for (long m = bK[cy] & ~bC[cy] & xs; m != 0; m &= m - 1) {
                 int cx = Long.numberOfTrailingZeros(m), good = Pat.good(cx, cy);
                 if (good < 0) continue;
@@ -385,7 +385,7 @@ public class Soldier {
         }
         int cxs = x0 + ((2 - x0) % 4 + 4) % 4, cys = y0 + ((2 - y0) % 4 + 4) % 4;
         for (int cy = cys; cy <= h.y + R; cy += 4) {
-            if (Clock.getBytecodesLeft() < 5000) break;   // lc25
+            if (Clock.getBytecodesLeft() < 5000) break;   // ne05
             if (cy < 2 || cy > hh - 3) continue;
             int dyA = cy > h.y ? cy - h.y : h.y - cy;
             for (int cx = cxs; cx <= h.x + R; cx += 4) {
@@ -437,7 +437,7 @@ public class Soldier {
                 }
                 int cx = h.x + dx;
                 if (cx < xl || cx > xr || ((ok >>> cx) & 1) == 0) continue;
-                if (++evals > SRP_EVALS || Clock.getBytecodesLeft() < 4500) break rows;   // lc25
+                if (++evals > SRP_EVALS || Clock.getBytecodesLeft() < 4500) break rows;   // ne05
                 int sh = cx - 2, good = 0;
                 for (int d = 5; --d >= 0; ) {
                     int y = cy - 2 + d, pat = row[d];

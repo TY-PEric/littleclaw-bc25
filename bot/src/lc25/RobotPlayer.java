@@ -7,6 +7,7 @@ import battlecode.common.*;
  *  Soldier, Mopper, Splasher, Tower only execute. See bots/lc25/设计.md. */
 public class RobotPlayer {
     public static void run(RobotController rc) throws GameActionException {
+        if (rc.getRoundNum() > Plan.STEP_FROM) Unit.firstStep(rc);
         G.init(rc);
         while (true) {
             try {

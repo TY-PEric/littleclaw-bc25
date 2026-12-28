@@ -17,7 +17,7 @@ public class Splasher {
             Aim.goal = null;
             if (G.fullScan) Aim.onTrip(t);
             if (!Unit.refill(t)) Jobs.set(Plan.EXPLORE, null, "tower gone");
-        } else if (G.fullScan && Clock.getBytecodesLeft() > 7500 && Aim.work()) {   // lc25
+        } else if (G.fullScan && Clock.getBytecodesLeft() > 7000 && Aim.work()) {   // ne05
             Jobs.rgT = null;   // the reach guard and the clock of the job wait meanwhile
             Jobs.since++;
             Aim.near = 0;
@@ -33,11 +33,11 @@ public class Splasher {
 
     /** nothing worth a splash in sight: empty ground if there is much of it, else to the job's target, from there to the front */
     static void travel(MapLocation t) throws GameActionException {
-        if (Mem.nEmptyNear >= 9 && G.fullScan && G.rc.getPaint() >= 50 && Clock.getBytecodesLeft() > 7500) {   // lc25
+        if (Mem.nEmptyNear >= 9 && G.fullScan && G.rc.getPaint() >= 50 && Clock.getBytecodesLeft() > 7000) {   // ne05
             MapLocation g = Micro.splashGoal(9);
             if (g != null) {
                 if (G.here.distanceSquaredTo(g) > 4) Nav.goTo(g);
-                if (G.rc.isActionReady() && Clock.getBytecodesLeft() > 4500) Micro.splash(9);   // lc25
+                if (G.rc.isActionReady() && Clock.getBytecodesLeft() > 4500) Micro.splash(9);   // ne05
                 return;
             }
         }
@@ -59,7 +59,8 @@ public class Splasher {
         MapLocation f = t;
         if (f == null || G.here.distanceSquaredTo(f) <= 8 || f.equals(dropped)) {
             dropped = f;
-            f = front();
+            f = G.round >= Plan.FRONT_FROM ? toFront() : null;
+            if (f == null) f = front();
         }
         if (f != null) Nav.goTo(f);
     }
@@ -67,6 +68,45 @@ public class Splasher {
     /** lc25ca: where a splasher with nothing worth a splash in sight heads: the nearest known enemy tower (the pathing
      *  stops at the edge of its range, where the front usually is), else the mirror of home */
     static MapLocation dropped;   // lc25cc: the job tile given up as not worth a splash
+
+    static MapLocation ft;       // where a splasher without a job goes: an enemy tower, or across from the tower I was born at
+    static int ftBest, ftR, ftNear;   // the nearest I got, when, and the idle turns I spent there
+
+    /** the nearest enemy tower we know of, however far; none: across from the tower I was born at, so each goes its own way. At its edge with nothing to splash for 5 turns, or no step nearer for long: the
+     *  next one */
+    static MapLocation toFront() {
+        MapLocation h = G.here;
+        int r = G.round, s = ft == null ? -1 : Mem.slotAt(ft);
+        if (ft != null) {
+            int d = G.cheb(h, ft);
+            if (s >= 0 && Mem.owner[s] != 2) ft = null;
+            else {
+                if (d < ftBest) { ftBest = d; ftR = r; }
+                if (Aim.goal == null && d <= 6) ftNear++;
+                if (ftNear > 5 || d > 6 && r - ftR > Plan.REACH_STALL + d / 2) { Jobs.giveUp(ft); ft = null; }
+                else return ft;
+            }
+        }
+        MapLocation best = null;
+        int bd = 1 << 30;
+        int[] fu = Jobs.farUntil;
+        for (s = Mem.nRuin; --s >= 0; ) {
+            if (Mem.owner[s] != 2 || fu[s] > r) continue;
+            MapLocation l = Mem.ruin[s];
+            int d = G.cheb(h, l);
+            if (d < bd && !Jobs.isNoWay(l)) { bd = d; best = l; }
+        }
+        if (best == null && G.home != null) {
+            best = Mem.mirror(G.home);
+            if (Jobs.isNoWay(best) || (s = Mem.slotAt(best)) >= 0 && fu[s] > r) return null;
+        }
+        if (best == null) return null;
+        ft = best;
+        ftBest = G.cheb(h, best);
+        ftR = r;
+        ftNear = 0;
+        return best;
+    }
 
     static MapLocation front() {
         if (Mem.knownEnemy != null) return Mem.knownEnemy;

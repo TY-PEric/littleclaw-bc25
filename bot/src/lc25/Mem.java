@@ -322,7 +322,7 @@ public class Mem {
     static void setRuin(int s, int ow, int tt, int paint, int rnd) {
         if (s < 0 || rnd < info[s]) return;
         int d = ow != 0 ? 0 : dirty[s];
-        boolean pFlip = ow == 1 && owner[s] == 1 && ((tpaint[s] >= 100) != (paint >= 100)) && rnd - changed[s] >= 6;   // lc25
+        boolean pFlip = ow == 1 && owner[s] == 1 && ((tpaint[s] >= 120) != (paint >= 120)) && rnd - changed[s] >= 6;   // ne05
         if (owner[s] != ow || ttype[s] != tt || dirty[s] != d || info[s] == 0 || pFlip) changed[s] = rnd;
         if (owner[s] != ow) { towerVer++; stN[s] = stL[s] = 0; }
         if (ow != 0) clEnd[s] = 0;
@@ -342,14 +342,14 @@ public class Mem {
         changed[s] = rnd;
         if (rnd > info[s]) info[s] = rnd;
     }
-    static boolean adjTower;   // lc25
+    static boolean adjTower;   // ne05
 
     /** robots in vision; towers and empty ruins update the ruin table */
     static void senseUnits() throws GameActionException {
         RobotInfo[] all = G.rc.senseNearbyRobots();
         robots = all;
         int na = 0, ne = 0, bestU = 9999, bestT = 9999;
-        boolean adj = false;   // lc25
+        boolean adj = false;   // ne05
         RobotInfo u = null, tw = null;
         MapLocation h = G.here;
         int rnd = G.round;
@@ -361,7 +361,7 @@ public class Mem {
                 boolean mine = r.team == G.me;
                 setRuin(s, mine ? 1 : 2, typeCode(ty), r.paintAmount, rnd);
                 if (s >= 0) tpAt[s] = rnd;
-                if (mine) {   // lc25
+                if (mine) {   // ne05
                     if (h.distanceSquaredTo(r.location) <= 8) adj = true;
                     if (s >= 0) {
                         if (ty.level > 1 && ty != UnitType.LEVEL_TWO_MONEY_TOWER) noRb[s] = Integer.MAX_VALUE;
@@ -380,7 +380,7 @@ public class Mem {
                 if (d < bestU) { bestU = d; u = r; }
             }
         }
-        adjTower = adj;   // lc25
+        adjTower = adj;   // ne05
         nAllyUnits = na;
         nEnemyUnits = ne;
         nearestEnemyUnit = u;
@@ -485,7 +485,7 @@ public class Mem {
                 extra = 2;
             }
             MapLocation r = ruin[s];
-            int bonus = (ttype[s] == 1 ? (tp >= want ? 5 : 3) : 0) + (tp >= 300 ? 3 : 0);   // lc25
+            int bonus = (ttype[s] == 1 && tp >= want ? 4 : 0) + (tp >= 300 ? 2 : 0);   // ne05
             int d = Math.max(Math.abs(r.x - h.x), Math.abs(r.y - h.y)) + extra + (tp < want ? (want - tp) / 10 : 0) - bonus;
             if (d < bd) { bd = d; best = r; }
         }
@@ -514,7 +514,7 @@ public class Mem {
 
     // one pass over the ruin table per turn (ruinPass): nearest known free ruin, enemy tower, dirty ruin
     static MapLocation knownFree, knownEnemy, knownDirty, richTower;   // ne01
-    static int richTowerD = 999, richTowerP;   // lc25
+    static int richTowerD = 999, richTowerP;   // ne05
     static MapLocation[] et = new MapLocation[8];   // enemy towers within r2 64, for Nav
     static int[] etr = new int[8];
     static int net;
@@ -522,12 +522,13 @@ public class Mem {
     static void ruinPass(int maxD, int[] skipClean) {
         MapLocation h = G.here;
         int hx = h.x, hy = h.y, rnd = G.round;
-        int bf = maxD + 1, be = maxD + 1, bdt = maxD + 1, brt = 999, brp = 0;   // lc25
+        int bf = maxD + 1, be = maxD + 1, bdt = maxD + 1, brt = 999, brp = 0;   // ne05
         MapLocation f = null, e = null, dt = null, rt = null;
         int n = 0;
         // lc25do contest: a mopper counts a dirty ruin on the enemy's half as Plan.THEIR_HALF_FARTHER steps farther
         // (31% of lc25dn's mopper cleaning turns were there; the enemy finished 130 of 138 such ruins anyway, while 72
         // of ours and in the middle went without a mopper)
+        int[] fu = Jobs.farUntil;
         for (int s = nRuin; --s >= 0; ) {
             int ow = owner[s];
             if (info[s] == 0) continue;   // ne01
@@ -539,19 +540,19 @@ public class Mem {
             if (ow == 1) {   // ne01
                 int tp = tpaint[s];
                 if (ttype[s] != 0 && rnd - tpAt[s] > Plan.TP_STALE) tp = 0;
-                if (d < brt && tp >= (ttype[s] == 1 ? 80 : 160) && (Jobs.nNoWay == 0 || !Jobs.isNoWay(l))) {   // lc25
+                if (d < brt && tp >= (ttype[s] == 1 ? 120 : 200) && (Jobs.nNoWay == 0 || !Jobs.isNoWay(l))) {   // ne05
                     brt = d;
-                    brp = tp;   // lc25
+                    brp = tp;   // ne05
                     rt = l;
                 }
                 continue;
             }
             if (ow == 2) {
                 if (d <= 8 && n < 8) { et[n] = l; etr[n] = ttype[s] == 2 ? 16 : 9; n++; }
-                if (d < be) { be = d; e = l; }
+                if (d < be && fu[s] <= rnd) { be = d; e = l; }
             } else {
                 if (d < bf && blockedUntil[s] <= rnd && dirty[s] == 0 && (clEnd[s] <= rnd || !claimed(s, l, d))) { bf = d; f = l; }
-                if (dirty[s] != 0 && (skipClean == null || skipClean[s] <= rnd)) {
+                if (dirty[s] != 0 && (skipClean == null || skipClean[s] <= rnd && fu[s] <= rnd)) {
                     int dd = d;
                     if (skipClean != null && G.type == UnitType.MOPPER && Plan.theirHalf(l)) {
                         if (ttype[s] == 1) continue;   // lc25dp: the enemy's own site on its half
@@ -567,7 +568,7 @@ public class Mem {
         knownDirty = dt;
         richTower = rt;   // ne01
         richTowerD = brt;
-        richTowerP = brp;   // lc25
+        richTowerP = brp;   // ne05
     }
 
     static final int[] CDX = {1, 1, 0, -1, -1, -1, 0, 1}, CDY = {0, 1, 1, 1, 0, -1, -1, -1};

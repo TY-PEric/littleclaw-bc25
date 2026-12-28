@@ -83,7 +83,7 @@ public class Scout {
             } else if (!mySide || cellOwn) return at;
         }
         if (mySide && rnd - noneOwn < 10) return null;
-        if (Clock.getBytecodesLeft() < 7500) return null;   // lc25
+        if (Clock.getBytecodesLeft() < 7500) return null;   // ne05
         rows(mySide);
         if (sec >= 0 && away(sec) <= KEEP && pickCell(sec)) return at;
         for (int tries = 3; --tries >= 0; ) {

@@ -298,7 +298,7 @@ public class Nav {
             if (nAvoid > 0 && !wall(sx, sy) && avoid(sx, sy) && edgeOfDest(sx, sy)) { atEdge = true; return false; }
             // a new wall: trying both hands costs up to ~5000 bytecodes, so on a heavy turn stop here and try on a
             // lighter one (every other turn scans less); after two such turns pick a hand at random
-            boolean sim = Clock.getBytecodesLeft() > 8000;   // lc25
+            boolean sim = Clock.getBytecodesLeft() > 6500;   // ne05
             deferHit = 0;
             following = true;
             hitD = cur;
@@ -438,7 +438,7 @@ public class Nav {
         }
         v = f;
         for (int len = 1; len <= 20; len++) {
-            if (len >= 4 && Clock.getBytecodesLeft() < 3000) return -1;   // lc25
+            if (len >= 4 && Clock.getBytecodesLeft() < 1800) return -1;   // ne05
             if ((f & nb) != 0) {
                 int best = -1, bs = 1 << 30, hx = G.here.x, hy = G.here.y;
                 for (int d = 8; --d >= 0; ) {
@@ -468,7 +468,7 @@ public class Nav {
 
     static void move(Direction d) throws GameActionException {
         // a turn that ran past the bytecode limit resumes next round with stale checks: test again
-        if (Clock.getBytecodesLeft() < 200 || !G.rc.canMove(d)) return;   // lc25
+        if (Clock.getBytecodesLeft() < 200 || !G.rc.canMove(d)) return;   // ne05
         G.rc.move(d);
         G.here = G.rc.getLocation();
     }
@@ -478,7 +478,7 @@ public class Nav {
         if (t == null || !G.rc.isMovementReady()) return false;
         MapLocation h = G.here;
         if (h.equals(t)) return false;
-        if (Clock.getBytecodesLeft() < 1500) return greedy(t);   // lc25
+        if (Clock.getBytecodesLeft() < 1500) return greedy(t);   // ne05
         nAvoid = Mem.net > 0 && avoidTowers && !inTowerRange(h) ? Mem.net : 0;   // inside a tower's range: get out by any way
         extra = nAvoid > 0 || tmpLast > G.round;
         if (dest == null) reset(t);
@@ -510,18 +510,18 @@ public class Nav {
         if (unreachable && tmpLast > G.round) { tmpLast = 0; tmpUntil[0] = tmpUntil[1] = tmpUntil[2] = tmpUntil[3] = 0; reset(t); }
         // the carrot runs up to AHEAD tiles (king moves) ahead of me
         for (int k = MAX_STEPS; --k >= 0 && tail - head < 16 && cx - hx < AHEAD && hx - cx < AHEAD && cy - hy < AHEAD
-                && hy - cy < AHEAD && Clock.getBytecodesLeft() > 4000 && carrotStep(); ) ;   // lc25
+                && hy - cy < AHEAD && Clock.getBytecodesLeft() > 3500 && carrotStep(); ) ;   // ne05
         if (cx == hx && cy == hy) {   // at the end of the path (target, edge of a tower range, unreachable)
             // lc25ca: or the carrot could not run (the turn is nearly out of bytecodes, typically right after a new
             // target cleared the path): a plain step toward the target beats standing (0.4% of unit-turns stood so)
-            if (!unreachable && !atEdge && Clock.getBytecodesLeft() <= 4000 && h.distanceSquaredTo(t) > 2) return greedy(t);   // lc25
+            if (!unreachable && !atEdge && Clock.getBytecodesLeft() <= 3500 && h.distanceSquaredTo(t) > 2) return greedy(t);   // ne05
             return false;
         }
         // the shortest way to the carrot round the units in sight; a long way round only after waiting two turns
         // (the unit in front usually moves on)
         int via = -1;
         anyUnit = false;
-        if (Mem.robots != null && Clock.getBytecodesLeft() > 6500) {   // lc25
+        if (Mem.robots != null && Clock.getBytecodesLeft() > 3800) {   // ne05
             long free = freeMask();
             if (anyUnit) via = bfs(free);   // no unit in the window: the path step is as good
             if (via >= 0 && ((via >> 4) <= tail - head + 3 || blockedTurns >= 2)) {
@@ -533,7 +533,7 @@ public class Nav {
         }
         // no short way round. An ally coming the other way along my path: the one without the right of way holds,
         // or backs off when the path tiles between are all taken; the one with it waits, no shuffling
-        RobotInfo on = anyUnit && Clock.getBytecodesLeft() > 3200 ? headOn() : null;   // lc25
+        RobotInfo on = anyUnit && Clock.getBytecodesLeft() > 3200 ? headOn() : null;   // ne05
         if (on != null && guess) {   // only a guess: give way at most twice, else wait as for anyone
             if (on.ID != lastBlocker) { lastBlocker = on.ID; yields = 0; }
             if (!giveWay || yields >= 2) on = null;
@@ -690,7 +690,7 @@ public class Nav {
     /** get out of the way of a unit at b: a free tile off its lane (window bits) first, then the farthest from it,
      *  wider spots first */
     static boolean stepAside(MapLocation b, long lane) throws GameActionException {
-        if (Clock.getBytecodesLeft() < 1500) return false;   // lc25
+        if (Clock.getBytecodesLeft() < 1500) return false;   // ne05
         MapLocation h = G.here;
         int best = -1, bs = -1 << 30;
         for (int di = 8; --di >= 0; ) {
