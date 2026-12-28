@@ -119,9 +119,30 @@ public class Plan {
     // ---------------- towers ----------------
     static boolean threat() { return Mem.nEnemyUnits >= (TURTLE ? 1 : 3); }
 
+    static final int THIN_BIG = 200, THIN_MID = 150;
+    /** lc25eo: late units. A unit standing next to our own costs both a paint a turn, a fifth of all paint we put into units in rounds 200-300 (the
+     *  champion an eighth), and nearly half of our soldiers have nothing to do by then: splashers, and the others only where few are about */
+    static UnitType lateType(int spawned, int moppers) {
+        int s = 0, m = 0, paint = G.rc.getPaint();
+        RobotInfo[] rs = Mem.robots;
+        for (int k = rs.length; --k >= 0; ) {
+            RobotInfo r = rs[k];
+            if (r.team != G.me) continue;
+            if (r.type == UnitType.SOLDIER) s++;
+            else if (r.type == UnitType.MOPPER) m++;
+        }
+        if ((Mem.nEnemyUnits > 0 || Mem.nEnemyPaint >= 4) && moppers * 3 <= spawned && m < 2) return UnitType.MOPPER;
+        int k5 = (spawned + G.id) % 5;
+        UnitType t = k5 == 2 && m < 3 ? UnitType.MOPPER : k5 == 0 && s < 2 ? UnitType.SOLDIER : UnitType.SPLASHER;
+        // a money or defense tower makes no paint: what it has left goes into what it can pay for
+        if (paint < t.paintCost && G.rc.getType().paintPerTurn == 0) t = paint >= 200 && s < 3 ? UnitType.SOLDIER : UnitType.MOPPER;
+        return t;
+    }
+
     static UnitType spawnType(int spawned, int moppers) {
         if (spawned < 2 && G.spawnRound <= 1) return UnitType.SOLDIER;   // lc25eo: four soldiers first, whatever paint is about
         if (Tower.needMopper) return UnitType.MOPPER;   // v1.12 towers
+        if (G.round >= (G.BIG ? THIN_BIG : THIN_MID) && !rushNow() && !ecoNow() && !TURTLE) return lateType(spawned, moppers);
         // lc25eo big maps: before round 75 soldiers, whatever is in sight: 300 chips are a third of a tower
         if ((Mem.nEnemyUnits > 0 || Mem.nEnemyPaint >= 4) && moppers * 3 <= spawned && (!G.BIG || G.round >= 75)) return UnitType.MOPPER;
         if (spawned < 2 && G.round < 50) return UnitType.SOLDIER;
