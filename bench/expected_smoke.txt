@@ -1,0 +1,34 @@
+# expected replays for the PC cross-check (cloud, 2026-12-27 01:3x UTC, fast engine default, ARENA_NOCACHE=1)
+# batch replay md5 winner round. Cloud times: SMOKE 4 games ~0.1 min each, r25a 24 games 2.4 min with 3 jobs (4 cores).
+pcx_smoke_k lc25g-vs-quals_current_submission-on-DefaultMedium.bc25 67ba0f5472159b0b3e450e3514165c91 B 413
+pcx_smoke_k lc25g-vs-quals_current_submission-on-DefaultSmall.bc25 5689ea5a880a971af4bcd0227851a669 A 187
+pcx_smoke_k quals_current_submission-vs-lc25g-on-DefaultMedium.bc25 ffd042e1235a43def44b968ff8cdff43 A 422
+pcx_smoke_k quals_current_submission-vs-lc25g-on-DefaultSmall.bc25 c2a0be1480db429a8bee011cc25d4ca2 B 311
+pcx_smoke_v lc25g-vs-v57_Optimaler-on-DefaultMedium.bc25 fa6bc6a9ed48dd136712df358f92df6d B 208
+pcx_smoke_v lc25g-vs-v57_Optimaler-on-DefaultSmall.bc25 01d8e39df308d4dd77468178fa163efd B 192
+pcx_smoke_v v57_Optimaler-vs-lc25g-on-DefaultMedium.bc25 29b1a665382237b183e763fffee5aec2 A 212
+pcx_smoke_v v57_Optimaler-vs-lc25g-on-DefaultSmall.bc25 32be0b2bbbe6a55d952632503eb5aba0 A 211
+pcx_r25a_k lc25g-vs-quals_current_submission-on-BatSignal.bc25 35e8cd4fe35cc39be7f7069d77bb907c B 476
+pcx_r25a_k lc25g-vs-quals_current_submission-on-Crab.bc25 030aa1abdc699b8dd2effd4e13280422 A 377
+pcx_r25a_k lc25g-vs-quals_current_submission-on-Leaf.bc25 5ac3c54df6608c3c338694eb6e4fccdc B 531
+pcx_r25a_k lc25g-vs-quals_current_submission-on-Piglets2.bc25 1a1f946a9ceec391b1ba768c3f7ce01e B 259
+pcx_r25a_k lc25g-vs-quals_current_submission-on-PlumberGame.bc25 59a118d4c9a3eb31d32c3aae632a9540 B 473
+pcx_r25a_k lc25g-vs-quals_current_submission-on-Portal.bc25 f0243c465d5be79103f2fbdc27cdfa39 B 277
+pcx_r25a_k lc25g-vs-quals_current_submission-on-Snowman.bc25 442b3c1a8adead22def21b4e4ff79bff B 441
+pcx_r25a_k lc25g-vs-quals_current_submission-on-Terminal.bc25 6a9618799afd8be941c45c30800a8d13 B 455
+pcx_r25a_k lc25g-vs-quals_current_submission-on-UnderTheSea.bc25 8e3a5ce417acc578dd375a0245fa44b8 A 603
+pcx_r25a_k lc25g-vs-quals_current_submission-on-catface.bc25 9b65e3351168b242a868c78f99a860e5 B 374
+pcx_r25a_k lc25g-vs-quals_current_submission-on-giver.bc25 be4ecbe65e6834a0fb263837fe0fcced B 558
+pcx_r25a_k lc25g-vs-quals_current_submission-on-yearofthesnake.bc25 465e91247554e2411a661d04c62576fc A 562
+pcx_r25a_k quals_current_submission-vs-lc25g-on-Castle.bc25 8e2db9e134c650988c5122a78e53ffc5 A 602
+pcx_r25a_k quals_current_submission-vs-lc25g-on-Gears.bc25 453d833b2715bd075c31e8fceb1ca5ef A 2000
+pcx_r25a_k quals_current_submission-vs-lc25g-on-Mirage.bc25 fb15ef7ebfd1de3537ffc2e664788c27 A 573
+pcx_r25a_k quals_current_submission-vs-lc25g-on-MoneyTower.bc25 74592f4d9c90ea5b4959d61f9f8048b4 A 647
+pcx_r25a_k quals_current_submission-vs-lc25g-on-Paintball.bc25 cbe1242bb4fe1b654f5f96022a560d99 B 220
+pcx_r25a_k quals_current_submission-vs-lc25g-on-Snowglobe.bc25 d2f121204d773fac09d59b078e5eccea A 451
+pcx_r25a_k quals_current_submission-vs-lc25g-on-boxofchocolates.bc25 8e40f07a834d2a02599dad53d6b49aaf A 759
+pcx_r25a_k quals_current_submission-vs-lc25g-on-defensetower.bc25 97fd06e2d8b989f12afdd3004be93344 A 522
+pcx_r25a_k quals_current_submission-vs-lc25g-on-headphones.bc25 f618132d684fcd1ed5bff07983623edf B 2000
+pcx_r25a_k quals_current_submission-vs-lc25g-on-lighthouse.bc25 3223cdbf227d2041c2b2a7e5a1cd71ed A 432
+pcx_r25a_k quals_current_submission-vs-lc25g-on-quack.bc25 483c66595d0faa6a472ad9bd9061bc63 B 354
+pcx_r25a_k quals_current_submission-vs-lc25g-on-roads.bc25 59587fc6e9608cf4b1d1b5d5ec7d3ccb A 493
