@@ -72,8 +72,9 @@ The gain is about the same everywhere. Over the three teams: small maps 67% to 8
 | Turning money towers into paint towers when rich | ep | works as planned, income the same |
 | Five blocks at once: one pattern search, clean own ground, messages, splasher tempo, pattern news | pn1 | 221 of 300, medium maps down |
 | Patterns earlier on medium maps | ep1 to ep4 | 117, 115, 113, 112 of 150 (base 122) |
-| Wait at a paint tower until full | wf1 | 124 of 150, inside the noise |
+| Wait at a paint tower until full | wf1 | 236 of 300 (124 with the first seed, 112 with the second), base 239 |
 | Paint towers at the front, money towers behind | dp1 | 121 of 150 |
 | No refill when far from home | nr1, nr2 | 46, 47 of 62 medium games (base 48) |
-| An early raider: one soldier puts one tile into every free ruin of the enemy half | ra1 to ra4 | 43/46 small, 47/62 medium, 34/42 large |
+| An early raider: one soldier puts one tile into every free ruin of the enemy half | ra1 to ra4 | 236 of 300 (124 and 112), base 239 |
+| The raider on small and large maps only, with waiting at the tower | cb1 | 232 of 300 (118 and 114) |
 | Moppers first to rings that lack one tile, a mopper as third unit, one waiter per full ring | rp1, hc1 | 46 of 62 medium games |
