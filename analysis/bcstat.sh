@@ -1,0 +1,3 @@
+#!/bin/bash
+# bytecode use per team and unit type from a ReplayDump25 dump: turns, max, average, turns near the limit
+awk '$1=="TEAMNAME"{nm[$2]=$3} $1=="TYPE"{tm[$2]=$3; ty[$2]=$4} $1=="T"{id=$3; k=nm[tm[id]]" "(ty[id]==1?"paintT":ty[id]==2?"moneyT":ty[id]==3?"defT":ty[id]==4?"soldier":ty[id]==5?"splasher":"mopper"); b=$10; if (b>mx[k]) mx[k]=b; s[k]+=b; n[k]++; if ((ty[id]>=4 && b>=17000) || (ty[id]<4 && b>=19500)) over[k]++} END{for (k in mx) printf "%-22s %-9s turns %6d  max %6d  avg %6d  near-limit %d\n", substr(k,1,index(k," ")-1), substr(k,index(k," ")+1), n[k], mx[k], s[k]/n[k], over[k]+0}' "$1" | sort
