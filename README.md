@@ -16,6 +16,20 @@ The final version `lc25fa` won **239 of 300 games against the 2025 champion** (a
 | medium | 124 | 96 |
 | large (over 2100 tiles) | 84 | 60 |
 
+## Is it only good against the champion?
+
+From `lc25em` on, every version was picked by its games against the champion alone. So the last day was checked against three strong teams that had not been
+played since: 75 maps, one side each, the same games for both versions.
+
+| opponent | `lc25em` | `lc25fa` |
+|---|---|---|
+| runner-up (`finals`) | 33 of 75 | 50 of 75 |
+| high school champion (`TSPAARKHS`) | 59 of 75 | 68 of 75 |
+| 5th place (`caterpillow`) | 53 of 75 | 65 of 75 |
+| all three | 64% | 81% |
+| champion, both sides (150 and 300 games) | 62% | 80% |
+
+The gain is about the same everywhere. Over the three teams: small maps 67% to 86%, medium 62% to 81%, large 65% to 78%.
 
 The road there, version by version, is in [docs/results.md](docs/results.md) and in the git history of `bot/`: one commit per version that
 became the base of the next one, dated when it was written.

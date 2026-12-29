@@ -44,7 +44,20 @@ caterpillow (75 each); "300" is the champion alone, all maps, both sides, two se
 | pe3 | No moppers in the build order of the middle game, at most one in six later | 235/300 |
 | **lc25fa** (pm2) | New units read their messages (a leftover rule made them deaf for two turns); no attack on unseen towers before the pattern search is done. Released as lc25fa | 239/300 |
 
+## Is it only good against the champion?
 
+From `lc25em` on, every version was picked by its games against the champion alone. So the last day was checked against three strong teams that had not been
+played since: 75 maps, one side each, the same games for both versions.
+
+| opponent | `lc25em` | `lc25fa` |
+|---|---|---|
+| runner-up (`finals`) | 33 of 75 | 50 of 75 |
+| high school champion (`TSPAARKHS`) | 59 of 75 | 68 of 75 |
+| 5th place (`caterpillow`) | 53 of 75 | 65 of 75 |
+| all three | 64% | 81% |
+| champion, both sides (150 and 300 games) | 62% | 80% |
+
+The gain is about the same everywhere. Over the three teams: small maps 67% to 86%, medium 62% to 81%, large 65% to 78%.
 
 ## Tried and not adopted
 
