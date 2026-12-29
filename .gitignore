@@ -1,0 +1,16 @@
+# engine jars, compiled classes, replays, dumps and logs are never kept here
+*.jar
+*.class
+*.bc25
+*.bc26
+*.bc27
+*.dump
+*.log
+*.zip
+*.exe
+__pycache__/
+classes/
+out/
+cache/
+engine/
+token.txt
